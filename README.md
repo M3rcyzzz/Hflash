@@ -1,58 +1,60 @@
 # Hflash (`hflash`)
 
-> **GPU-batched process control simulator, 38-plant mechanistic suite, and AIOGym-Bench H5 evaluation toolkit.**
+**English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-`hflash` 为多变量工业过程控制、强化学习（RL）、在线跟师纠偏（DAgger）、在线辨识与预测控制（MPC）研究提供高速、确定、零作弊的统一仿真与评测平台。底层物理步进全程在纯 `torch.no_grad()` 下高速前向推进（零仿真器计算图开销），完全独立运行，不绑定任何模型结构或训练框架。
+> **GPU-batched process control simulator, 38-plant mechanistic suite, cross-platform Web Studio, and AIOGym-Bench H5 evaluation toolkit.**
 
-## 核心特性
+`hflash` provides a fast, deterministic, zero-leakage simulation and evaluation platform for multivariable process control, reinforcement learning (RL), online DAgger, system identification, and model predictive control (MPC). All physics stepping runs strictly under pure `torch.no_grad()` (zero autograd graph overhead) with zero coupling to any model architecture or training framework.
 
-- **两层即插即用接口 + 底层函数内核**：单装置标准接口 `hflash.make("FCCU-v1")`（默认真实物理工程单位）、GPU 批量高速向量环境 `hflash.make_vec("nodiff_curriculum", num_envs=32, tensors=True)`（支持零拷贝 PyTorch 张量与跨窗口连续续跑 `resume_next_window()`），以及零封装开销的纯函数步进内核 `hflash.reset` / `hflash.observe` / `hflash.step` / `hflash.physics_state`。
-- **9 大反温室随机训练场景 + 5 套课程配比**：覆盖守恒液位链、硬边界驻停、强非线性与增益反转、大纯滞后与反向响应、跨工况牌号切换、低负荷变滞后、多谐波周期扰动、多发并发故障、纯大幅不可测阶跃负荷冲击（`step_load_shock`）。
-- **38 族工业机理装置**：24 族 MIT 洁净经典装置（`core_suite`）+ 8 族 MIT 洁净现代工业装置（`modern_suite`）+ 6 族第三方署名工业基准（`contrib_suite`，可用 `include_contrib=False` 一键剔除），统一由编译期符号雅可比 + L-稳定 ROS2 隐式求解器驱动。
-- **AIOGym-Bench H5 客观冻结基准**：4 档零泄漏工业参照（含纯 `no_grad` RTI-SQP `OracleNMPC`）+ 4 个核心数字 + 1 个防虚高兜底 + 7 项 1 秒级自动防作弊门禁（`hflash.conform()` / `python -m hflash.bench check`）。
-- **Hflash Studio 跨平台 Web 工作台（macOS / Windows / Linux）**：零额外 Python 依赖、免安装 Node.js，一条命令启动浏览器交互式控制室（38 族装置 ISA-101 流程画面与通用拓扑流、耦合矩阵、`PhysicsState` X-Ray 透视、手操阀门与实时故障注入、同工况控制器对比竞技场、7 项门禁实时体检）。
+## Key Features
 
-## 快速安装
+- **Two-Layer Gym API + Pure Functional Kernel**: Single-plant `hflash.make("FCCU-v1")` (defaults to true physical engineering units), GPU-batched `hflash.make_vec("nodiff_curriculum", num_envs=32, tensors=True)` (zero-copy PyTorch tensors + multi-window `resume_next_window()`), and zero-overhead functional kernel `hflash.reset` / `observe` / `step` / `physics_state`.
+- **9 Anti-Greenhouse Prior Families + 5 Curriculum Mixtures**: Conserving vessel chains (`STOCK`), hard 0%/100% boundary parking, strong nonlinearity & gain reversal, stratified 28–64 step dead times & RHP inverse response, reachable grade transitions with 3–5× drift, low-load turndown stiction, multi-harmonic periodic loads, concurrent 3-slot `FaultSpec`, and pure unmeasured `step_load_shock`.
+- **38 Mechanistic ODE/DAE Plants**: 24 clean-room MIT `core_suite` + 8 clean-room MIT `modern_suite` + 6 isolated third-party `contrib_suite` benchmarks (opt out via `include_contrib=False`), compiled with analytical symbolic Jacobians and L-stable ROS2 implicit solvers.
+- **AIOGym-Bench H5**: 4 zero-leakage reference tiers (including pure `no_grad` RTI-SQP `OracleNMPC`), 4 core metrics + 1 raw-loss anchor, and 7 sub-second anti-cheat conformance gates (`hflash.conform()` / `python -m hflash.bench check`).
+- **Hflash Studio (macOS / Windows / Linux Web UI)**: Built on the Tier0 Design System & ISA-101 HMI standards; served by Python's stdlib with zero Node.js runtime or extra Python deps—featuring live P&IDs & universal signal-flow topology, Coupling Matrix `K`, privileged `PhysicsState` X-Ray, manual valve sliders, live fault injection, paired multi-controller Arena, and 1-click 7-gate audit.
+
+## Quick Install
 
 ```bash
-# 先按本机 CUDA / MPS / CPU 环境安装 PyTorch，再安装 hflash：
+# Install PyTorch first for your CUDA / MPS / CPU environment, then:
 pip install -e ".[test]"
 ```
 
-## 启动 Hflash Studio（Web 交互界面）
+## Launch Hflash Studio (Web UI)
 
 ```bash
 python -m hflash.studio
-# 或安装后直接运行控制台命令（自动打开浏览器，支持 macOS / Windows / Linux）：
+# Or via the installed console entrypoint (auto-opens browser on macOS / Windows / Linux):
 hflash-studio --port 7860
-# 无桌面 Linux / SSH 服务器模式：
+# Headless Linux / SSH server mode:
 python -m hflash.studio --host 0.0.0.0 --port 7860 --no-browser
 ```
 
-## 10 行上手
+## 10-Line Quickstart
 
 ```python
 import numpy as np
 import torch
 import hflash
 
-# 1. 单装置交互（默认真实物理工程单位）
+# 1. Single plant (true physical engineering units by default)
 env = hflash.make("FCCU-v1", units="physical", seed=0)
 obs, info = env.reset()
 obs, reward, terminated, truncated, info = env.step(np.zeros(env.nmv, dtype=np.float32))
 
-# 2. GPU 批量高速前向采样（纯 torch.no_grad()，零拷贝张量 + 特权状态快照）
+# 2. GPU-batched black-box rollouts (pure torch.no_grad(), zero-copy tensors + privileged state)
 venv = hflash.make_vec("nodiff_curriculum", num_envs=32, seed=0, tensors=True)
 obs_b, _ = venv.reset()
 obs_b, rew_b, term_b, trunc_b, info_b = venv.step(torch.zeros(32, venv.nmv))
-priv = venv.physics_state()  # 仅限训练期非对称价值网络使用
+priv = venv.physics_state()  # Training-time asymmetric critics only
 
-# 3. 7 项防作弊自检（< 1 秒）
+# 3. 7-gate zero-leakage conformance audit (< 1 s)
 gates = hflash.conform()
 assert all(g.passed for g in gates)
 ```
 
-## 命令行基准评测
+## CLI Benchmark Evaluation
 
 ```bash
 python -m hflash.bench list
@@ -60,17 +62,17 @@ python -m hflash.bench check
 python -m hflash.bench eval --suite synth-12x5 --ctl static_mpc --n 8 --windows 1 --steps 120
 ```
 
-## 文档与示例
+## Documentation & Examples
 
-- 完整使用手册与 38 族装置清单：[docs/hflash.md](docs/hflash.md)
-- AIOGym-Bench H5 评测标准说明：[docs/aiogym-bench.md](docs/aiogym-bench.md)
-- 可运行示例脚本：`examples/hflash/`（01 单装置、02 黑盒 RL 采样与非对称 Critic、03 多场景课程向量环境、04 基准评测）
-- 文献引用与第三方许可说明：[CITATIONS.bib](CITATIONS.bib)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- **Official Guide & 38-Plant Registry**: [English](docs/hflash.md) | [简体中文](docs/hflash.zh-CN.md) | [日本語](docs/hflash.ja.md)
+- **AIOGym-Bench H5 Specification**: [English](docs/aiogym-bench.md) | [简体中文](docs/aiogym-bench.zh-CN.md) | [日本語](docs/aiogym-bench.ja.md)
+- Runnable examples: `examples/hflash/` (`01_single_plant.py`, `02_blackbox_rl_rollout.py`, `03_vec_env_curriculum.py`, `04_aiogym_bench_eval.py`)
+- Citations & third-party notices: [CITATIONS.bib](CITATIONS.bib), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
-## 许可证
+## License
 
-核心代码、24 族 `core_suite` 与 8 族 `modern_suite` 均采用 [MIT 许可证](LICENSE)。6 族第三方工业基准物理隔离在 `hflash/plants/contrib_suite/`，具体署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Core engine, Studio UI, 24 `core_suite` plants, and 8 `modern_suite` plants are released under the [MIT License](LICENSE). The 6 third-party industrial benchmarks are physically isolated in `hflash/plants/contrib_suite/` with full attribution in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## 上游同步说明
+## Upstream Sync
 
-本仓库（`M3rcyzzz/Hflash`）为 [M3rcyzzz/AIOGym2](https://github.com/M3rcyzzz/AIOGym2) 中 `hflash` 独立仿真与评测包的自动镜像发行仓：每次 `AIOGym2` 主线更新 `hflash` 相关代码后，通过 GitHub Actions 自动校验并同步推送至本仓库 `main` 分支（每次提交信息附带 `Synced-From` 上游提交号）。
+This repository (`M3rcyzzz/Hflash`) is the automated standalone public mirror of `hflash` from [M3rcyzzz/AIOGym2](https://github.com/M3rcyzzz/AIOGym2). Every update to `hflash` on `AIOGym2` `main` is verified in GitHub Actions and mirrored here with `Synced-From` provenance in the commit message.
