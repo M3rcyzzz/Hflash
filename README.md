@@ -10,12 +10,23 @@
 - **9 大反温室随机训练场景 + 5 套课程配比**：覆盖守恒液位链、硬边界驻停、强非线性与增益反转、大纯滞后与反向响应、跨工况牌号切换、低负荷变滞后、多谐波周期扰动、多发并发故障、纯大幅不可测阶跃负荷冲击（`step_load_shock`）。
 - **38 族工业机理装置**：24 族 MIT 洁净经典装置（`core_suite`）+ 8 族 MIT 洁净现代工业装置（`modern_suite`）+ 6 族第三方署名工业基准（`contrib_suite`，可用 `include_contrib=False` 一键剔除），统一由编译期符号雅可比 + L-稳定 ROS2 隐式求解器驱动。
 - **AIOGym-Bench H5 客观冻结基准**：4 档零泄漏工业参照（含纯 `no_grad` RTI-SQP `OracleNMPC`）+ 4 个核心数字 + 1 个防虚高兜底 + 7 项 1 秒级自动防作弊门禁（`hflash.conform()` / `python -m hflash.bench check`）。
+- **Hflash Studio 跨平台 Web 工作台（macOS / Windows / Linux）**：零额外 Python 依赖、免安装 Node.js，一条命令启动浏览器交互式控制室（38 族装置 ISA-101 流程画面与通用拓扑流、耦合矩阵、`PhysicsState` X-Ray 透视、手操阀门与实时故障注入、同工况控制器对比竞技场、7 项门禁实时体检）。
 
 ## 快速安装
 
 ```bash
 # 先按本机 CUDA / MPS / CPU 环境安装 PyTorch，再安装 hflash：
 pip install -e ".[test]"
+```
+
+## 启动 Hflash Studio（Web 交互界面）
+
+```bash
+python -m hflash.studio
+# 或安装后直接运行控制台命令（自动打开浏览器，支持 macOS / Windows / Linux）：
+hflash-studio --port 7860
+# 无桌面 Linux / SSH 服务器模式：
+python -m hflash.studio --host 0.0.0.0 --port 7860 --no-browser
 ```
 
 ## 10 行上手
