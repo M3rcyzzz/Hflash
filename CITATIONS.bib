@@ -1,0 +1,779 @@
+% ==============================================================================
+% CITATIONS.bib — Literature, Thermodynamic, and Benchmark References
+%
+% Strictly compiled from verified citations recorded in:
+%   - hflash/plants/, offline property-fitting scripts (not bundled in hflash), upstream diagnostic scripts (not bundled in hflash)
+%   - offline validation scripts (not bundled in hflash)*.py, offline validation archive (not bundled in hflash), data/bsm1/README.md
+%   - docs/validation.md, docs/validation-data.md, docs/sim.md, docs/heldout.md
+%
+% Fields not present in repository sources (e.g., DOIs, end pages, or unrecorded
+% author initials) are intentionally omitted rather than fabricated.
+%
+% ------------------------------------------------------------------------------
+% Coverage Index — All 38 Mechanistic Plant Registry Entries
+%   CORE POOL (15 MIT):
+%     1.  qtank    -> johansson2000quadruple, johansson1998acc
+%     2.  ph       -> henson1994ph, hu1999ph, medi2021ph
+%     3.  vdv      -> klatt1998vdv, chen1995vdv
+%     4.  excstr   -> seborg_pdc
+%     5.  bio      -> bequette1998process, henson1997nonlinear
+%     6.  evap     -> newell1989evaporator, switalski1999evap
+%     7.  furnace  -> (original self-built two-pass fired heater; no external paper)
+%     8.  gasnet   -> (original self-built gas pressure-reducing line; no external paper)
+%     9.  hex      -> (original self-built heat-exchanger train; no external paper)
+%     10. column   -> skogestad1988column, skogestad_postlethwaite
+%     11. bldg     -> vdi6007_ibpsa, en442_modelica, boptest_ibpsa
+%     12. comp     -> gravdahl2004compressor
+%     13. rsr      -> larsson2003rsr
+%     14. amm      -> morud1998ammonia, straus2017ammonia, araujo2008ammonia
+%     15. heater   -> ibrahim2010heater, ibrahim2008heater, thermo_pkg
+%   CORE LARGE & HELDOUT (9 MIT):
+%     16. bsm1     -> alex2008bsm1, gernaey2014bsm (validation data: bsm2python2025)
+%     17. btcol    -> thermo_pkg, coolprop, bell2016helmholtz (self-built flowsheet)
+%     18. meoh     -> thermo_pkg, coolprop (self-built flowsheet)
+%     19. debut    -> thermo_pkg, coolprop (self-built flowsheet)
+%     20. boiler   -> bell1987boiler
+%     21. wo       -> williams1960otto
+%     22. mma      -> maner1996mma
+%     23. cryst    -> randolph_larson_cryst
+%     24. boiler2  -> astrom2000boiler, wagner1993iapws
+%   MODERN SUITE (8 MIT clean-room, hflash/plants/modern_suite/):
+%     25. fccu              -> hovd1993fccu, mcfarlane1993fccu, grosdidier1993fccu,
+%                              lee1985fccu, weekman1970cracking
+%     26. multidelay_col    -> ogunnaike1979multidelay, ogunnaike1983column,
+%                              vinante1972decoupling
+%     27. fedbatch_bio      -> andrews1968inhibition, birol2002fedbatch
+%     28. dc_chiller        -> gordon1995chiller, gordon2000cool
+%     29. pem_elec          -> gorgun2006pem, yigit2016pem
+%     30. heat_rxn          -> tyreus1993fehe
+%     31. headbox           -> astrom1967paper, ying1992headbox
+%     32. interacting_tanks -> aske2009inventory, johansson2000quadruple
+%   CONTRIB SUITE (6 third-party attributed industrial benchmarks):
+%     33. tep      -> downs1993tep, ricker1996tep
+%     34. tep9     -> downs1993tep, ricker1996tep (9-MV variant of tep)
+%     35. vam      -> luyben1998vam, chen2003vam
+%     36. gaslib   -> pfetsch2015gaslib, himpe2021morgen, trr154_gasnetworks
+%     37. refrig   -> bejarano2018refrig, coolprop
+%     38. badgwell -> badgwell1998heater
+% ==============================================================================
+
+% ------------------------------------------------------------------------------
+% 1. Core Mechanistic Plants (hflash/plants/)
+% ------------------------------------------------------------------------------
+
+@article{johansson2000quadruple,
+  author  = {Johansson, Karl Henrik},
+  title   = {The quadruple-tank process},
+  journal = {IEEE Transactions on Control Systems Technology},
+  volume  = {8},
+  number  = {3},
+  pages   = {456--465},
+  year    = {2000},
+  doi     = {10.1109/87.845876},
+  note    = {Plant keys: qtank, interacting_tanks}
+}
+
+@misc{johansson1998acc,
+  author       = {Johansson and Nunes},
+  title        = {Quadruple-tank process rig, parameter table, operating points, and transfer matrices},
+  howpublished = {American Control Conference (ACC)},
+  year         = {1998},
+  note         = {Cross-checked reference for qtank (offline validation scripts (not bundled in hflash))}
+}
+
+@article{henson1994ph,
+  author  = {Henson, M. A. and Seborg, D. E.},
+  title   = {Adaptive nonlinear control of a {pH} neutralization process},
+  journal = {IEEE Transactions on Control Systems Technology},
+  volume  = {2},
+  number  = {3},
+  year    = {1994},
+  note    = {Plant key: ph (hflash/plants/core_suite/plants.py)}
+}
+
+@article{hu1999ph,
+  author  = {Hu and Rangaiah},
+  title   = {Reprint of the {Henson--Seborg} {pH} neutralization nominal parameter table},
+  journal = {Chemical Engineering Science},
+  volume  = {54},
+  year    = {1999},
+  note    = {Validation cross-check for ph (offline validation scripts (not bundled in hflash))}
+}
+
+@article{medi2021ph,
+  author  = {Medi and Asadbeigi},
+  title   = {Reprint of the {Henson--Seborg} {pH} neutralization nominal table ({Table 3})},
+  journal = {Heliyon},
+  volume  = {7},
+  year    = {2021},
+  note    = {Validation cross-check for ph (offline validation scripts (not bundled in hflash))}
+}
+
+@article{klatt1998vdv,
+  author  = {Klatt, K.-U. and Engell, S.},
+  title   = {Gain-scheduling trajectory control of a continuous stirred tank reactor},
+  journal = {Computers \& Chemical Engineering},
+  volume  = {22},
+  number  = {4/5},
+  year    = {1998},
+  note    = {Plant key: vdv (hflash/plants/core_suite/plants.py)}
+}
+
+@misc{chen1995vdv,
+  author       = {Chen and Kremling and Allgoewer},
+  title        = {{Van de Vusse} {CSTR} benchmark},
+  howpublished = {European Control Conference (ECC)},
+  year         = {1995},
+  note         = {Plant key: vdv (hflash/plants/core_suite/plants.py, offline validation scripts (not bundled in hflash))}
+}
+
+@misc{seborg_pdc,
+  author = {Seborg, D. E. and Edgar, T. F. and Mellichamp, D. A. and Doyle, F. J.},
+  title  = {Process Dynamics and Control},
+  note   = {Exothermic CSTR, Section 2.4.6, Eqs. 2-66 and 2-68, Table 2.3 (after Hicks \& Ray). Plant key: excstr (hflash/plants/core_suite/plants.py)}
+}
+
+@misc{bequette1998process,
+  author = {Bequette, B. W.},
+  title  = {Process Dynamics: Modeling, Analysis and Simulation},
+  year   = {1998},
+  note   = {Module 8: Biochemical reactor with substrate inhibition. Plant key: bio (hflash/plants/core_suite/plants.py)}
+}
+
+@misc{henson1997nonlinear,
+  author = {Henson, M. A. and Seborg, D. E.},
+  title  = {Nonlinear Process Control},
+  year   = {1997},
+  note   = {Chapter 4: Continuous fermenter product equation (after Jobses). Plant key: bio (hflash/plants/core_suite/plants.py)}
+}
+
+@book{newell1989evaporator,
+  author    = {Newell, R. B. and Lee, P. L.},
+  title     = {Applied Process Control: A Case Study},
+  publisher = {Prentice Hall},
+  year      = {1989},
+  note      = {Chapter 2: Forced-circulation evaporator. Plant key: evap (hflash/plants/core_suite/plants.py)}
+}
+
+@article{switalski1999evap,
+  author  = {Switalski},
+  title   = {Reprint of the {Newell--Lee} evaporator steady-state table ({Table 1})},
+  journal = {Control and Cybernetics},
+  volume  = {28},
+  number  = {2},
+  year    = {1999},
+  note    = {Validation cross-check for evap (offline validation scripts (not bundled in hflash))}
+}
+
+@article{skogestad1988column,
+  author  = {Skogestad, S. and Morari, M.},
+  title   = {Understanding the dynamic behavior of distillation columns},
+  journal = {Industrial \& Engineering Chemistry Research},
+  volume  = {27},
+  year    = {1988},
+  note    = {Distillation column A; companion MATLAB files colamod.m and cola\_lv.m at https://skoge.folk.ntnu.no/book/matlab\_m/cola/. Plant key: column (hflash/plants/core_suite/plants.py)}
+}
+
+@misc{skogestad_postlethwaite,
+  author = {Skogestad and Postlethwaite},
+  title  = {Multivariable Feedback Control},
+  note   = {Column A linearised gains and RGA reference (offline validation scripts (not bundled in hflash))}
+}
+
+@misc{vdi6007_ibpsa,
+  author = {{VDI 6007 / IBPSA}},
+  title  = {Two-element reduced-order thermal zone model ({ThermalZones.ReducedOrder.RC.TwoElements})},
+  note   = {Zone model structure for bldg (hflash/plants/core\_suite/bldg.py); nominal walls fitted to BOPTEST bestest\_hydronic}
+}
+
+@misc{en442_modelica,
+  author = {{EN 442-2 / Modelica Buildings}},
+  title  = {Radiator heat-transfer model ({Fluid.HeatExchangers.Radiators.RadiatorEN442\_2})},
+  note   = {Radiator equations and water/metal capacity parameters for bldg (hflash/plants/core\_suite/bldg.py)}
+}
+
+@article{gravdahl2004compressor,
+  author  = {Gravdahl and Willems and de Jager and Egeland},
+  title   = {Modeling of surge in free-spool centrifugal compressors: experimental validation},
+  journal = {Journal of Propulsion and Power},
+  volume  = {20},
+  number  = {5},
+  year    = {2004},
+  note    = {BBC VTR 160L turbocharger rig (see also authors' CDC 2000 paper). Plant key: comp (hflash/plants/core\_suite/comp.py)}
+}
+
+@article{larsson2003rsr,
+  author  = {Larsson and Govatsmark and Skogestad and Yu},
+  title   = {Control structure selection for reactor, separator, and recycle processes},
+  journal = {Industrial \& Engineering Chemistry Research},
+  volume  = {42},
+  pages   = {1225},
+  year    = {2003},
+  note    = {After Wu \& Yu (1996). Plant key: rsr (hflash/plants/core\_suite/rsr.py)}
+}
+
+@article{morud1998ammonia,
+  author  = {Morud and Skogestad},
+  title   = {Analysis of instability in an industrial ammonia reactor},
+  journal = {AIChE Journal},
+  volume  = {44},
+  number  = {4},
+  pages   = {888},
+  year    = {1998},
+  note    = {Three-bed quench-cooled ammonia converter. Plant key: amm (hflash/plants/core\_suite/amm.py)}
+}
+
+@misc{straus2017ammonia,
+  author = {Straus and Skogestad},
+  title  = {Economic {NMPC} for heat-integrated chemical reactors},
+  year   = {2017},
+  note   = {Temkin-Pyzhev rate constants and cell formulation for amm (hflash/plants/core\_suite/amm.py)}
+}
+
+@misc{araujo2008ammonia,
+  author = {Ara{\'u}jo and Skogestad},
+  title  = {Ammonia synthesis converter bed void-fraction note},
+  year   = {2008},
+  note   = {Void fraction (0.33) used for gas holdup in amm (hflash/plants/core\_suite/amm.py)}
+}
+
+@article{ibrahim2010heater,
+  author  = {Ibrahim and Al-Qassimi},
+  title   = {Simulation of heat transfer in the convection section of fired process heaters},
+  journal = {Periodica Polytechnica Chemical Engineering},
+  volume  = {54},
+  number  = {1},
+  pages   = {33},
+  year    = {2010},
+  note    = {Homs crude heater 21 H-1 data sheet. Plant key: heater (hflash/plants/core\_suite/heater.py)}
+}
+
+@article{ibrahim2008heater,
+  author  = {Ibrahim and Al-Qassimi},
+  title   = {Fired process heater 21 {H-1} thermal analysis},
+  journal = {Periodica Polytechnica Chemical Engineering},
+  volume  = {52},
+  number  = {2},
+  pages   = {61},
+  year    = {2008},
+  note    = {Companion study for Homs heater 21 H-1. Plant key: heater (hflash/plants/core\_suite/heater.py)}
+}
+
+% ------------------------------------------------------------------------------
+% 2. Large-Scale & Held-Out Mechanistic Plants
+% ------------------------------------------------------------------------------
+
+@article{downs1993tep,
+  author  = {Downs and Vogel},
+  title   = {Tennessee {Eastman} industrial challenge process ({TEFUNC} / {TEINIT})},
+  journal = {Computers \& Chemical Engineering},
+  volume  = {17},
+  number  = {3},
+  year    = {1993},
+  note    = {Plant keys: tep, tep9 (hflash/plants/contrib\_suite/tep.py); revised archive URL recorded in offline validation scripts (not bundled in hflash)}
+}
+
+@article{ricker1996tep,
+  author  = {Ricker},
+  title   = {Decentralized control structure for the {Tennessee Eastman} process},
+  journal = {Journal of Process Control},
+  volume  = {6},
+  number  = {4},
+  year    = {1996},
+  note    = {Regulatory PI layer for tep, tep9 (hflash/plants/contrib\_suite/tep.py)}
+}
+
+@misc{alex2008bsm1,
+  author = {Alex and others},
+  title  = {Benchmark Simulation Model no. 1 ({BSM1})},
+  year   = {2008},
+  note   = {IWA BSM1 open-loop steady state and Appendix 4 dry-weather benchmark results. Plant key: bsm1 (hflash/plants/core\_suite/bsm1.py)}
+}
+
+@misc{gernaey2014bsm,
+  author = {Gernaey and others},
+  title  = {Benchmark Simulation Model no. 1 and no. 2 ({BSM1}/{BSM2})},
+  year   = {2014},
+  note   = {BSM1/BSM2 specification and temperature corrections. Plant key: bsm1 (hflash/plants/core\_suite/bsm1.py)}
+}
+
+@misc{bsm2python2025,
+  author       = {{FAU-EVT}},
+  title        = {bsm2-python (version 0.0.16)},
+  howpublished = {\url{https://github.com/FAU-EVT/bsm2-python}},
+  year         = {2025},
+  note         = {BSD 3-Clause License; source of offline validation files data/bsm1/dryinfluent.csv and offline validation archive (not bundled in hflash) only}
+}
+
+@misc{bell1987boiler,
+  author = {Bell and {\AA}str{\"o}m},
+  title  = {Dynamic model for a 160 {MW} drum boiler-turbine unit (operating point 4)},
+  year   = {1987},
+  note   = {See also Pellegrinetti \& Bentsman (1996) cited in docs/heldout.md. Plant key: boiler (hflash/plants/core\_suite/heldout.py)}
+}
+
+@misc{williams1960otto,
+  author = {Williams and Otto},
+  title  = {{Williams--Otto} chemical process model},
+  year   = {1960},
+  note   = {Reaction kinetics for held-out plant key: wo (hflash/plants/core\_suite/heldout.py)}
+}
+
+@misc{maner1996mma,
+  author = {Maner and Doyle and Ogunnaike and Pearson},
+  title  = {Methyl methacrylate ({MMA}) solution polymerization {CSTR} model},
+  year   = {1996},
+  note   = {Held-out plant key: mma (hflash/plants/core\_suite/heldout.py)}
+}
+
+@misc{randolph_larson_cryst,
+  author = {Randolph and Larson},
+  title  = {Population balance moment equations for continuous {MSMPR} cooling crystallization},
+  note   = {Held-out plant key: cryst (hflash/plants/core\_suite/heldout.py)}
+}
+
+@article{astrom2000boiler,
+  author  = {{\AA}str{\"o}m and Bell},
+  title   = {Drum-boiler dynamics (160 {MW} unit {P16/G16}, {Oresundsverket})},
+  journal = {Automatica},
+  volume  = {36},
+  pages   = {363},
+  year    = {2000},
+  note    = {Four-state model (Eqs. 24-25) and Figs. 8-13 plant data; parameters from report TFRT-7577 Appendix B. Held-out plant key: boiler2 (hflash/plants/core\_suite/heldout.py)}
+}
+
+@misc{wagner1993iapws,
+  author = {Wagner and Pru{\ss}},
+  title  = {{IAPWS} supplementary release on saturation properties of ordinary water substance},
+  year   = {1993},
+  note   = {Used with IAPWS-IF97 Region 4 saturation temperature equation in boiler2 (hflash/plants/core\_suite/heldout.py)}
+}
+
+@article{luyben1998vam,
+  author  = {Luyben and Tyreus},
+  title   = {Vinyl acetate monomer ({VAM}) industrial process model and plantwide control structure},
+  journal = {Computers \& Chemical Engineering},
+  volume  = {22},
+  year    = {1998},
+  note    = {Held-out plant key: vam (hflash/plants/contrib\_suite/vam.py)}
+}
+
+@article{chen2003vam,
+  author  = {Chen and Dave and McAvoy and Luyben},
+  title   = {Vinyl acetate monomer ({VAM}) dynamic simulation},
+  journal = {Industrial \& Engineering Chemistry Research},
+  volume  = {42},
+  year    = {2003},
+  note    = {UMD C routines at https://terpconnect.umd.edu/\~{}mcavoy/VAC\%20Material/ (no license stated; not redistributed). Held-out plant key: vam (hflash/plants/contrib\_suite/vam.py)}
+}
+
+@misc{pfetsch2015gaslib,
+  author       = {Pfetsch and others},
+  title        = {{GasLib-24} gas network benchmark library},
+  howpublished = {\url{https://gaslib.zib.de/}},
+  year         = {2015},
+  note         = {CC BY 3.0; compressor station maps from GasLib-24-v1-20211130.cs. Held-out plant key: gaslib (hflash/plants/contrib\_suite/gaslib.py)}
+}
+
+@misc{himpe2021morgen,
+  author       = {Himpe and Grundel and Benner},
+  title        = {morgen: Model Order Reduction for Gas and Energy Networks (version 1.2)},
+  howpublished = {\url{https://github.com/gramian/morgen}},
+  year         = {2021},
+  note         = {BSD-2-Clause; GasLib24.net edge list and ode\_end discretization. Held-out plant key: gaslib (hflash/plants/contrib\_suite/gaslib.py)}
+}
+
+@misc{trr154_gasnetworks,
+  author       = {{TRR154}},
+  title        = {InstationaryGasNetworks ({GasLib-24-no-resistor-sinus})},
+  howpublished = {\url{https://github.com/TRR154/InstationaryGasNetworks}},
+  note         = {Apache-2.0; transient exit mass-flow boundary data for gaslib (hflash/plants/contrib\_suite/gaslib.py, offline validation scripts (not bundled in hflash))}
+}
+
+@misc{bejarano2018refrig,
+  author       = {Bejarano and Alfaya and Rodr{\'i}guez and Ortega and Morilla},
+  title        = {{IFAC} Benchmark {PID} 2018: Refrigeration system},
+  howpublished = {UNED, \url{http://www.dia.uned.es/~fmorilla/benchmarkPID2018}},
+  year         = {2018},
+  note         = {Held-out plant key: refrig (hflash/plants/contrib\_suite/refrig.py); reference runs RSBenchmark\_20170524\_13\_48 and RSBenchmark\_20170528\_22\_34}
+}
+
+@misc{badgwell1998heater,
+  author = {Badgwell},
+  title  = {Fired heater 5x5 linear {MPC} case ({mpcsim} / {Georgia Tech ChBE 4412})},
+  year   = {1998},
+  note   = {1998 MPC Workshop case (make\_heater\_cont.m, heater\_mpcsim.m, HeaterModelCont.mat, heaterData.mat). Held-out plant key: badgwell (hflash/plants/contrib\_suite/badgwell.py)}
+}
+
+% ------------------------------------------------------------------------------
+% 3. Thermodynamic Property Packages & Reference Models
+% ------------------------------------------------------------------------------
+
+@misc{coolprop,
+  author = {{CoolProp}},
+  title  = {{CoolProp} thermophysical property library},
+  note   = {Used offline for IAPWS-95 water, de Reuck \& Craven methanol, GERG-2008/Helmholtz reference EOS (offline property-fitting scripts (not bundled in hflash), offline validation scripts (not bundled in hflash)), and R404A fits (CoolProp 7 in hflash/plants/contrib\_suite/refrig.py)}
+}
+
+@misc{thermo_pkg,
+  author = {{thermo}},
+  title  = {thermo: Chemical properties component of {Chemical Engineering Design Library} (version 0.6.1)},
+  note   = {Used offline for Peng-Robinson + ChemSep kij, ChemSep NRTL, modified UNIFAC-Dortmund (DOUFIP2016/DOUFSG) in offline property-fitting scripts (not bundled in hflash) and flue-gas enthalpies in hflash/plants/core\_suite/heater.py}
+}
+
+@misc{bell2016helmholtz,
+  author = {Bell and Lemmon},
+  title  = {Multi-fluid {Helmholtz} mixing parameters for benzene--toluene},
+  year   = {2016},
+  note   = {Reference property comparison in offline validation scripts (not bundled in hflash) and docs/validation.md}
+}
+
+% ------------------------------------------------------------------------------
+% 4. Literature Multiloop Benchmarks (upstream diagnostic scripts (not bundled in hflash)) & Control References
+% ------------------------------------------------------------------------------
+
+@misc{wood1973wb,
+  author = {Wood and Berry},
+  title  = {Methanol--water distillation column 2x2 transfer matrix},
+  year   = {1973},
+  note   = {Prior-coverage benchmark key: wb (upstream diagnostic scripts (not bundled in hflash))}
+}
+
+@misc{ogunnaike1979ory,
+  author = {Ogunnaike and Ray},
+  title  = {Ethanol--water distillation column 3x3 transfer matrix},
+  year   = {1979},
+  note   = {Prior-coverage benchmark key: ory (upstream diagnostic scripts (not bundled in hflash))}
+}
+
+@misc{tyreus1979ty,
+  author = {Tyreus},
+  title  = {Stabiliser 3x3 transfer matrix},
+  year   = {1979},
+  note   = {Reproduced via Huang \& Lin (2006). Prior-coverage benchmark key: ty (upstream diagnostic scripts (not bundled in hflash))}
+}
+
+@misc{alatiqi1986al,
+  author = {Alatiqi and Luyben},
+  title  = {Side-stream distillation column 3x3 subsystem},
+  year   = {1986},
+  note   = {Reproduced via Huang \& Lin (2006). Prior-coverage benchmark key: al (upstream diagnostic scripts (not bundled in hflash))}
+}
+
+@article{huang2006multiloop,
+  author  = {Huang and Lin},
+  title   = {Multiloop distillation column benchmark models},
+  journal = {Industrial \& Engineering Chemistry Research},
+  volume  = {45},
+  pages   = {3161},
+  year    = {2006},
+  note    = {Verification source for wb, ty, al in upstream diagnostic scripts (not bundled in hflash)}
+}
+
+@article{vu2010multiloop,
+  author  = {Vu and Lee},
+  title   = {Multiloop distillation column benchmark models},
+  journal = {ISA Transactions},
+  volume  = {49},
+  pages   = {79},
+  year    = {2010},
+  note    = {Verification source for wb and ory signs in upstream diagnostic scripts (not bundled in hflash)}
+}
+
+@misc{edet2018pid,
+  author       = {Edet and Katebi},
+  title        = {{Ogunnaike--Ray} benchmark parameters},
+  howpublished = {IFAC Conference on Advances in PID Control (IFAC PID 2018)},
+  year         = {2018},
+  note         = {Verification source for ory magnitudes in upstream diagnostic scripts (not bundled in hflash)}
+}
+
+@article{lundstrom1995dmc,
+  author  = {Lundstr{\"o}m and Lee and Morari and Skogestad},
+  title   = {Limitations of dynamic matrix control},
+  journal = {Computers \& Chemical Engineering},
+  year    = {1995},
+  note    = {Referenced in docs/sim.md regarding DMC behavior on lightly damped plants}
+}
+
+@misc{qin2003mpc,
+  author = {Qin and Badgwell},
+  title  = {Industrial model predictive control target calculation and nonsquare plants},
+  year   = {2003},
+  note   = {Referenced in docs/sim.md for resting-value prioritization on fat plants}
+}
+
+% ------------------------------------------------------------------------------
+% 5. External Validation Emulators & Real-Plant Datasets (offline validation scripts (not bundled in hflash))
+% ------------------------------------------------------------------------------
+
+@misc{boptest_ibpsa,
+  author       = {{IBPSA Project 1}},
+  title        = {{BOPTEST}: Building Optimization Performance Tests},
+  howpublished = {\url{https://github.com/ibpsa/project1-boptest}},
+  note         = {BSD-3-Clause; evaluated at commit a29024f (1.0.0-dev) in offline validation scripts (not bundled in hflash) and docs/validation.md}
+}
+
+@misc{daisy_kuleuven,
+  author       = {{KU Leuven (SISTA)}},
+  title        = {{DaISy}: Database for the Identification of Systems},
+  howpublished = {\url{https://ftp.esat.kuleuven.be/pub/SISTA/data/}},
+  note         = {Free for research, cite DaISy; process\_industry/ and thermic/ records validated in offline validation scripts (not bundled in hflash)}
+}
+
+@misc{thornhill2008csth,
+  author       = {Thornhill and Patwardhan and Shah},
+  title        = {Continuous stirred tank heater ({CSTH}) pilot plant benchmark},
+  howpublished = {Zenodo record 10093059, \url{https://zenodo.org/records/10093059}},
+  year         = {2008},
+  note         = {CC BY 4.0; valve curves, noise, and disturbances validated in offline validation scripts (not bundled in hflash)}
+}
+
+@misc{schoukens_cascaded_tanks,
+  author       = {Schoukens and Mattsson and Wigren and No{\"e}l},
+  title        = {Cascaded tanks benchmark with overflow},
+  howpublished = {\url{https://www.nonlinearbenchmark.org/benchmarks/cascaded-tanks}},
+  note         = {CC BY 4.0 (4TU); validated in offline validation scripts (not bundled in hflash)}
+}
+
+@misc{tum2026column,
+  author       = {{TUM}},
+  title        = {Continuous distillation pilot plant dataset (580 h, 30 s)},
+  howpublished = {Scientific Data / Zenodo record 17628963, \url{https://zenodo.org/records/17628963}},
+  year         = {2026},
+  note         = {CC BY 4.0; documented in docs/validation-data.md and offline validation scripts (not bundled in hflash)}
+}
+
+@misc{arweiler_batch_distillation,
+  author       = {Arweiler and others},
+  title        = {Batch distillation dataset (119 runs with paired simulations)},
+  howpublished = {Zenodo record 20411905, \url{https://zenodo.org/records/20411905}},
+  note         = {CC BY 4.0; documented in docs/validation-data.md and offline validation scripts (not bundled in hflash)}
+}
+
+@misc{pronto_cranfield,
+  author       = {{Cranfield University}},
+  title        = {{PRONTO} heterogeneous benchmark dataset for multiphase flow},
+  howpublished = {Zenodo record 1341583, \url{https://zenodo.org/records/1341583}},
+  note         = {CC BY 4.0; documented in docs/validation-data.md and offline validation scripts (not bundled in hflash)}
+}
+
+@misc{manipal2026column,
+  author       = {{MIT Manipal}},
+  title        = {Pilot distillation column 2x2 open-loop step response dataset},
+  howpublished = {Zenodo record 22763516, \url{https://zenodo.org/records/22763516}},
+  year         = {2026},
+  note         = {CC BY 4.0; validated in offline validation scripts (not bundled in hflash)}
+}
+
+% ------------------------------------------------------------------------------
+% 6. Modern Industrial Mechanistic Plants (hflash/plants/modern_suite/, MIT)
+% ------------------------------------------------------------------------------
+
+@article{hovd1993fccu,
+  author  = {Hovd, Morten and Skogestad, Sigurd},
+  title   = {Procedure for regulatory control structure selection with application to the {FCC} process},
+  journal = {AIChE Journal},
+  volume  = {39},
+  number  = {12},
+  pages   = {1938--1953},
+  year    = {1993},
+  doi     = {10.1002/aic.690391205},
+  note    = {Plant key: fccu}
+}
+
+@article{mcfarlane1993fccu,
+  author  = {McFarlane, R. C. and Reineman, R. C. and Bartee, J. F. and Georgakis, C.},
+  title   = {Dynamic simulator for a {Model IV} fluid catalytic cracking unit},
+  journal = {Computers \& Chemical Engineering},
+  volume  = {17},
+  number  = {3},
+  pages   = {275--300},
+  year    = {1993},
+  doi     = {10.1016/0098-1354(93)80021-E},
+  note    = {Plant key: fccu}
+}
+
+@article{grosdidier1993fccu,
+  author  = {Grosdidier, P. and Mason, A. and Aitolahti, A. and Heinonen, P. and Vanhamaki, V.},
+  title   = {{FCC} unit reactor-regenerator control},
+  journal = {Computers \& Chemical Engineering},
+  volume  = {17},
+  number  = {2},
+  pages   = {165--179},
+  year    = {1993},
+  doi     = {10.1016/0098-1354(93)80012-C},
+  note    = {Plant key: fccu}
+}
+
+@article{lee1985fccu,
+  author  = {Lee, Evelyn and Groves, Frank R.},
+  title   = {Mathematical model of the fluidized bed catalytic cracking plant},
+  journal = {Transactions of The Society for Computer Simulation International},
+  volume  = {2},
+  pages   = {219--236},
+  year    = {1985},
+  note    = {Plant key: fccu}
+}
+
+@article{weekman1970cracking,
+  author  = {Weekman, Vern W. and Nace, Donald M.},
+  title   = {Kinetics of catalytic cracking selectivity in fixed, moving, and fluid bed reactors},
+  journal = {AIChE Journal},
+  volume  = {16},
+  number  = {3},
+  pages   = {397--404},
+  year    = {1970},
+  doi     = {10.1002/aic.690160316},
+  note    = {Plant key: fccu}
+}
+
+@article{ogunnaike1979multidelay,
+  author  = {Ogunnaike, B. A. and Ray, W. H.},
+  title   = {Multivariable controller design for linear systems having multiple time delays},
+  journal = {AIChE Journal},
+  volume  = {25},
+  number  = {6},
+  pages   = {1043--1060},
+  year    = {1979},
+  doi     = {10.1002/aic.690250621},
+  note    = {Plant key: multidelay_col}
+}
+
+@article{ogunnaike1983column,
+  author  = {Ogunnaike, B. A. and Lemaire, J. P. and Morari, M. and Ray, W. H.},
+  title   = {Advanced multivariable control of a pilot plant distillation column},
+  journal = {AIChE Journal},
+  volume  = {29},
+  number  = {4},
+  pages   = {632--640},
+  year    = {1983},
+  doi     = {10.1002/aic.690290417},
+  note    = {Plant key: multidelay_col}
+}
+
+@article{vinante1972decoupling,
+  author  = {Vinante, C. D. and Luyben, W. L.},
+  title   = {Experimental studies of distillation decoupling},
+  journal = {Kemian Teollisuus},
+  volume  = {29},
+  pages   = {499--514},
+  year    = {1972},
+  note    = {Plant key: multidelay_col}
+}
+
+@article{andrews1968inhibition,
+  author  = {Andrews, John F.},
+  title   = {A mathematical model for the continuous culture of microorganisms utilizing inhibitory substrates},
+  journal = {Biotechnology and Bioengineering},
+  volume  = {10},
+  number  = {6},
+  pages   = {707--723},
+  year    = {1968},
+  doi     = {10.1002/bit.260100602},
+  note    = {Plant key: fedbatch_bio}
+}
+
+@article{birol2002fedbatch,
+  author  = {Birol, G{\"u}lnur and {\"U}ndey, Cenk and {\c{C}}{\i}nar, Ali},
+  title   = {A modular simulation package for fed-batch fermentation: penicillin production},
+  journal = {Computers \& Chemical Engineering},
+  volume  = {26},
+  number  = {11},
+  pages   = {1553--1565},
+  year    = {2002},
+  doi     = {10.1016/S0098-1354(02)00127-8},
+  note    = {Plant key: fedbatch_bio}
+}
+
+@article{gordon1995chiller,
+  author  = {Gordon, J. M. and Ng, K. C. and Chua, H. T.},
+  title   = {Centrifugal chillers: thermodynamic modelling and a diagnostic case study},
+  journal = {International Journal of Refrigeration},
+  volume  = {18},
+  number  = {4},
+  pages   = {253--257},
+  year    = {1995},
+  doi     = {10.1016/0140-7007(95)96863-2},
+  note    = {Plant key: dc_chiller}
+}
+
+@book{gordon2000cool,
+  author    = {Gordon, Jeffrey M. and Ng, Kim Choon},
+  title     = {Cool Thermodynamics: The Engineering and Physics of Predictive, Diagnostic and Optimization Methods for Cooling Systems},
+  publisher = {Cambridge International Science Publishing},
+  year      = {2000},
+  isbn      = {978-1898326907},
+  note      = {Plant key: dc_chiller}
+}
+
+@article{gorgun2006pem,
+  author  = {G{\"o}rg{\"u}n, Haluk},
+  title   = {Dynamic modelling of a proton exchange membrane ({PEM}) electrolyzer},
+  journal = {International Journal of Hydrogen Energy},
+  volume  = {31},
+  number  = {1},
+  pages   = {29--38},
+  year    = {2006},
+  doi     = {10.1016/j.ijhydene.2005.04.001},
+  note    = {Plant key: pem_elec}
+}
+
+@article{yigit2016pem,
+  author  = {Yi{\u{g}}it, Tevfik and Selamet, {\"O}mer Faruk},
+  title   = {Mathematical modeling and dynamic {Simulink} simulation of high-pressure {PEM} electrolyzer system},
+  journal = {International Journal of Hydrogen Energy},
+  volume  = {41},
+  number  = {32},
+  pages   = {13901--13914},
+  year    = {2016},
+  doi     = {10.1016/j.ijhydene.2016.06.022},
+  note    = {Plant key: pem_elec}
+}
+
+@article{tyreus1993fehe,
+  author  = {Tyreus, Bj{\"o}rn D. and Luyben, William L.},
+  title   = {Unusual dynamics of a reactor/preheater process with deadtime, inverse response and openloop instability},
+  journal = {Journal of Process Control},
+  volume  = {3},
+  number  = {4},
+  pages   = {241--251},
+  year    = {1993},
+  doi     = {10.1016/0959-1524(93)80030-F},
+  note    = {Plant key: heat_rxn}
+}
+
+@article{astrom1967paper,
+  author  = {{\AA}str{\"o}m, Karl Johan},
+  title   = {Computer control of a paper machine: an application of linear stochastic control theory},
+  journal = {IBM Journal of Research and Development},
+  volume  = {11},
+  number  = {4},
+  pages   = {389--405},
+  year    = {1967},
+  doi     = {10.1147/rd.114.0389},
+  note    = {Plant key: headbox}
+}
+
+@article{ying1992headbox,
+  author  = {Ying, Yiqun and Rao, Ming and Sun, Youxian},
+  title   = {Bilinear control strategy for paper-making process},
+  journal = {Chemical Engineering Communications},
+  volume  = {111},
+  pages   = {13--28},
+  year    = {1992},
+  doi     = {10.1080/00986449208935978},
+  note    = {Plant key: headbox}
+}
+
+@article{aske2009inventory,
+  author  = {Aske, Elvira Marie B. and Skogestad, Sigurd},
+  title   = {Consistent inventory control},
+  journal = {Industrial \& Engineering Chemistry Research},
+  volume  = {48},
+  number  = {24},
+  pages   = {10892--10902},
+  year    = {2009},
+  doi     = {10.1021/ie801603j},
+  note    = {Plant key: interacting_tanks}
+}
