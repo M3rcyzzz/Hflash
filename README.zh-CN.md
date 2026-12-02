@@ -8,11 +8,13 @@
 
 ## 核心特性
 
-- **两层即插即用接口 + 底层函数内核**：单装置标准接口 `hflash.make("FCCU-v1")`（默认真实物理工程单位）、GPU 批量高速向量环境 `hflash.make_vec("nodiff_curriculum", num_envs=32, tensors=True)`（支持零拷贝 PyTorch 张量与跨窗口连续续跑 `resume_next_window()`），以及零封装开销的纯函数步进内核 `hflash.reset` / `hflash.observe` / `hflash.step` / `hflash.physics_state`。
-- **9 大反温室随机训练场景 + 5 套课程配比**：覆盖守恒液位链、硬边界驻停、强非线性与增益反转、大纯滞后与反向响应、跨工况牌号切换、低负荷变滞后、多谐波周期扰动、多发并发故障、纯大幅不可测阶跃负荷冲击（`step_load_shock`）。
-- **38 族工业机理装置**：24 族 MIT 洁净经典装置（`core_suite`）+ 8 族 MIT 洁净现代工业装置（`modern_suite`）+ 6 族第三方署名工业基准（`contrib_suite`，可用 `include_contrib=False` 一键剔除），统一由编译期符号雅可比 + L-稳定 ROS2 隐式求解器驱动。
+- **两层即插即用接口 + 底层函数内核**：单场景标准接口 `hflash.make("QTank-v1")`（默认真实物理工程单位）、GPU 批量高速向量环境 `hflash.make_vec("nodiff_curriculum", num_envs=32, tensors=True)`（支持零拷贝 PyTorch 张量与跨窗口连续续跑 `resume_next_window()`），以及零封装开销的纯函数步进内核 `hflash.reset` / `hflash.observe` / `hflash.step` / `hflash.physics_state`。
+- **统一两分法——训练（18 族机理场景 + 9 类生成场景）与评测（20 族机理场景 + 冻结赛道）**：
+  - **训练 · 机理场景（18 族）**：真实一阶原理 ODE/DAE 工业装置（`hflash.list_plants(split="train")`，MIT 许可）；
+  - **训练 · 生成场景（9 类 + 6 套配比）**：覆盖守恒液位链、硬边界驻停、强非线性与增益反转、大纯滞后与反向响应、跨工况牌号切换、低负荷变滞后、多谐波周期扰动、多发并发故障、纯大幅不可测阶跃负荷冲击（`step_load_shock`）；
+  - **评测（20 族未见机理场景 + 冻结综合赛道）**：含 14 族 MIT 许可与 6 族第三方署名机理装置（可用 `include_contrib=False` 仅保留 MIT 许可）以及多规模多变量、漂移、故障、盲控与串级冻结赛道，统一由编译期符号雅可比 + L-稳定 ROS2 隐式求解器驱动。
 - **AIOGym-Bench H5 客观冻结基准**：4 档零泄漏工业参照（含纯 `no_grad` RTI-SQP `OracleNMPC`）+ 4 个核心数字 + 1 个防虚高兜底 + 7 项 1 秒级自动防作弊门禁（`hflash.conform()` / `python -m hflash.bench check`）。
-- **Hflash Studio 跨平台 Web 工作台（macOS / Windows / Linux）**：零额外 Python 依赖、免安装 Node.js，一条命令启动浏览器交互式控制室（38 族装置 ISA-101 流程画面与通用拓扑流、耦合矩阵、`PhysicsState` X-Ray 透视、手操阀门与实时故障注入、同工况控制器对比竞技场、7 项门禁实时体检）。
+- **Hflash Studio 跨平台 Web 工作台（macOS / Windows / Linux）**：零额外 Python 依赖、免安装 Node.js，一条命令启动浏览器交互式控制室（按「训练（机理/生成）· 评测」分类浏览、ISA-101 流程画面与通用拓扑流、耦合矩阵、`PhysicsState` X-Ray 透视、手操阀门与实时故障注入、同工况控制器对比竞技场、7 项门禁实时体检）。
 
 ## 快速安装
 
@@ -71,7 +73,7 @@ python -m hflash.bench eval --suite synth-12x5 --ctl static_mpc --n 8 --windows 
 
 ## 许可证
 
-核心代码、Studio 前端、24 族 `core_suite` 与 8 族 `modern_suite` 均采用 [MIT 许可证](LICENSE)。6 族第三方工业基准物理隔离在 `hflash/plants/contrib_suite/`，具体署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+核心代码、Studio 前端以及 32 族 MIT 机理场景（训练 18 族 + 评测 14 族）均采用 [MIT 许可证](LICENSE)。其余 6 族第三方署名评测场景物理隔离在 `hflash/plants/contrib_suite/`，具体署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 上游同步说明
 

@@ -8,11 +8,13 @@
 
 ## 主な特徴
 
-- **2 階層 Gym API ＋ 純関数カーネル**：単一装置 `hflash.make("FCCU-v1")`（既定で物理工学単位）、GPU バッチ並列 `hflash.make_vec("nodiff_curriculum", num_envs=32, tensors=True)`（ゼロコピー PyTorch テンソル＋ウィンドウ間連続引き継ぎ `resume_next_window()`）、ゼロオーバーヘッド関数カーネル `hflash.reset` / `observe` / `step` / `physics_state`。
-- **9 つの反温室プロセス事前分布 ＋ 5 カリキュラム配合**：質量保存タンク連鎖（`STOCK`）、0%/100% バルブ境界パーキング、強非線形＆ゲイン反転、28–64 ステップ長大無駄時間＆逆応答、3–5 倍ドリフト付き銘柄切替、低負荷スティクション、多高調波周期外乱、3 スロット同時 `FaultSpec` 故障、大型不可測ステップ負荷外乱（`step_load_shock`）。
-- **38 族の第一原理 ODE/DAE プラント**：クリーンルーム MIT `core_suite` 24 族 ＋ `modern_suite` 8 族 ＋ 物理分離された第三方 `contrib_suite` 6 族（`include_contrib=False` で完全除外可能）。解析ヤコビアン＋L-安定 ROS2 陰解法ソルバで統一駆動。
+- **2 階層 Gym API ＋ 純関数カーネル**：単一シナリオ `hflash.make("QTank-v1")`（既定で物理工学単位）、GPU バッチ並列 `hflash.make_vec("nodiff_curriculum", num_envs=32, tensors=True)`（ゼロコピー PyTorch テンソル＋ウィンドウ間連続引き継ぎ `resume_next_window()`）、ゼロオーバーヘッド関数カーネル `hflash.reset` / `observe` / `step` / `physics_state`。
+- **統一 2 区分——学習（メカニスティック 18 族＋生成 9 種）と評価（メカニスティック 20 族＋凍結トラック）**：
+  - **学習 · メカニスティック（18 族）**：第一原理 ODE/DAE プラント（`hflash.list_plants(split="train")`、MIT）；
+  - **学習 · 生成シナリオ（9 種＋6 配合）**：質量保存タンク連鎖（`STOCK`）、0%/100% バルブ境界パーキング、強非線形＆ゲイン反転、28–64 ステップ長大無駄時間＆逆応答、3–5 倍ドリフト付き銘柄切替、低負荷スティクション、多高調波周期外乱、3 スロット同時 `FaultSpec` 故障、大型不可測ステップ負荷外乱（`step_load_shock`）；
+  - **評価（未見メカニスティック 20 族＋凍結トラック）**：MIT 14 族＋物理分離された帰属明記 6 族（`include_contrib=False` で MIT のみに限定可能）および多規模 MIMO・ドリフト・故障・無ペア・カスケード凍結トラック。解析ヤコビアン＋L-安定 ROS2 陰解法ソルバで統一駆動。
 - **AIOGym-Bench H5 客観・凍結ベンチマーク**：4 段階ゼロリーク参照（純 `no_grad` RTI-SQP `OracleNMPC` を含む）、4 つの主要指標＋1 つの生損失アンカー、1 秒未満で完了する 7 項目自動不正防止関門（`hflash.conform()` / `python -m hflash.bench check`）。
-- **Hflash Studio（macOS / Windows / Linux 対応 Web UI）**：Tier0 Design System と ISA-101 HMI 準拠。Python 標準ライブラリで配信されるため Node.js・追加依存ゼロで起動でき、動的 P&ID＆汎用信号フロー図、結合行列 `K`、特権 `PhysicsState` X-Ray、手動スライダ、リアルタイム故障注入、同条件比較アリーナ、ワンクリック 7 関門監査を完備。
+- **Hflash Studio（macOS / Windows / Linux 対応 Web UI）**：Tier0 Design System と ISA-101 HMI 準拠。Python 標準ライブラリで配信されるため Node.js・追加依存ゼロで起動でき、学習／評価の統一ナビゲーション、動的 P&ID＆汎用信号フロー図、結合行列 `K`、特権 `PhysicsState` X-Ray、手動スライダ、リアルタイム故障注入、同条件比較アリーナ、ワンクリック 7 関門監査を完備。
 
 ## インストール
 
@@ -71,7 +73,7 @@ python -m hflash.bench eval --suite synth-12x5 --ctl static_mpc --n 8 --windows 
 
 ## ライセンス
 
-コア実装、Studio UI、`core_suite` 24 族および `modern_suite` 8 族は [MIT ライセンス](LICENSE) で公開されています。第三方ベンチマーク 6 族は `hflash/plants/contrib_suite/` に物理分離されており、詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
+コア実装、Studio UI および MIT メカニスティック 32 族（学習 18 族＋評価 14 族）は [MIT ライセンス](LICENSE) で公開されています。帰属明記の評価シナリオ 6 族は `hflash/plants/contrib_suite/` に物理分離されており、詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
 
 ## 上流自動同期について
 
