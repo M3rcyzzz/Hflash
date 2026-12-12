@@ -9,7 +9,8 @@ Hflash 是面向多变量工业过程控制的批量仿真与评测套件。
 ## 安装
 
 ```bash
-pip install -e ".[test]"
+python -m pip install torch
+python -m pip install -e ".[test]"
 ```
 
 ## 使用

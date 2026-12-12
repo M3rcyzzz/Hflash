@@ -9,7 +9,8 @@ It compiles mechanistic differential-algebraic plants alongside procedural multi
 ## Install
 
 ```bash
-pip install -e ".[test]"
+python -m pip install torch
+python -m pip install -e ".[test]"
 ```
 
 ## Usage

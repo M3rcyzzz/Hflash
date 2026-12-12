@@ -9,7 +9,8 @@ Hflash は、多変数産業プロセス制御向けのバッチ並列シミュ�
 ## インストール
 
 ```bash
-pip install -e ".[test]"
+python -m pip install torch
+python -m pip install -e ".[test]"
 ```
 
 ## 使用例
