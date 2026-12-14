@@ -20,8 +20,16 @@ All plants compile cleanly into `hflash.engine.solver.Plant` tables with zero ex
 proprietary code and verified open-literature citations in root `CITATIONS.bib`.
 """
 from hflash.plants.pretrain_suite.cryo_heatpump import cryo_heatpump
+from hflash.plants.pretrain_suite.district_cooling_net import (
+    build_district_cooling_net,
+    district_cooling_2z,
+    district_cooling_4z,
+    district_cooling_6z,
+)
+from hflash.plants.pretrain_suite.exothermic_cstr_direct import exothermic_cstr_direct
 from hflash.plants.pretrain_suite.hrsg_steam_net import hrsg_steam_net
 from hflash.plants.pretrain_suite.microgrid_bess_hx import microgrid_bess_hx
+from hflash.plants.pretrain_suite.mixing_tank_cascade import mixing_tank_cascade
 from hflash.plants.pretrain_suite.petlyuk_dwcol import petlyuk_dwcol
 from hflash.plants.pretrain_suite.plantwide_dual_train import plantwide_dual_train
 from hflash.plants.pretrain_suite.plantwide_rxn_col import plantwide_rxn_col
@@ -29,6 +37,7 @@ from hflash.plants.pretrain_suite.plantwide_rxn_utility import plantwide_rxn_uti
 from hflash.plants.pretrain_suite.polymer_extruder import polymer_extruder
 from hflash.plants.pretrain_suite.rotary_kiln import rotary_kiln
 from hflash.plants.pretrain_suite.semicon_rtp import semicon_rtp
+from hflash.plants.pretrain_suite.transport_inventory_net import transport_inventory_net
 
 PRETRAIN_PLANTS = {
     'plantwide_rxn_col': plantwide_rxn_col,
@@ -41,6 +50,12 @@ PRETRAIN_PLANTS = {
     'polymer_extruder': polymer_extruder,
     'rotary_kiln': rotary_kiln,
     'microgrid_bess_hx': microgrid_bess_hx,
+    'exothermic_cstr_direct': exothermic_cstr_direct,
+    'mixing_tank_cascade': mixing_tank_cascade,
+    'district_cooling_2z': district_cooling_2z,
+    'district_cooling_4z': district_cooling_4z,
+    'district_cooling_6z': district_cooling_6z,
+    'transport_inventory_net': transport_inventory_net,
 }
 
 MECH_PRETRAIN_FAMILIES: tuple[str, ...] = tuple(PRETRAIN_PLANTS.keys())
@@ -252,15 +267,139 @@ PRETRAIN_META = {
             'integrating Li-ion BESS state-of-charge, CHP turbine, and thermal storage.'
         ),
     },
+    'exothermic_cstr_direct': {
+        'domain': 'chemical_reactor',
+        'regime_tags': [
+            'exothermic',
+            'open_loop_unstable',
+            'integrating_level',
+            'safety_interlock',
+        ],
+        'license': 'MIT',
+        'heldout_recommended': False,
+        'citations': [
+            'seborg_pdc',
+            'bequette1998process',
+        ],
+        'description': (
+            '4-MV open-loop unstable exothermic Arrhenius CSTR actuated directly by jacket coolant '
+            'flow without an inner temperature loop, with thermal runaway/extinction and level trips.'
+        ),
+    },
+    'mixing_tank_cascade': {
+        'domain': 'hydraulics',
+        'regime_tags': [
+            'integrating_level',
+            'cascade_saturation',
+            'constraint_conflict',
+            'safety_interlock',
+        ],
+        'license': 'MIT',
+        'heldout_recommended': False,
+        'citations': [
+            'seborg_pdc',
+            'bequette1998process',
+        ],
+        'description': (
+            '4-MV coupled thermal-concentration-inventory mixing vessel with header-pressure-limited '
+            'inner flow loops creating hard-constraint vs tracking trade-offs and level trips.'
+        ),
+    },
+    'district_cooling_2z': {
+        'domain': 'hvac_building',
+        'regime_tags': [
+            'composable_network',
+            'shared_header_bottleneck',
+            'thermal_storage',
+            'mimo_coupling',
+            'safety_interlock',
+        ],
+        'license': 'MIT',
+        'heldout_recommended': False,
+        'citations': [
+            'vdi6007_ibpsa',
+            'en442_modelica',
+        ],
+        'description': (
+            '7-MV 2-zone composable district cooling network with shared primary pump header, '
+            'central supply/return mixing, shared TES thermal storage, and pump power trips.'
+        ),
+    },
+    'district_cooling_4z': {
+        'domain': 'hvac_building',
+        'regime_tags': [
+            'composable_network',
+            'many_mv',
+            'shared_header_bottleneck',
+            'thermal_storage',
+            'safety_interlock',
+        ],
+        'license': 'MIT',
+        'heldout_recommended': False,
+        'citations': [
+            'vdi6007_ibpsa',
+            'en442_modelica',
+        ],
+        'description': (
+            '13-MV 4-zone composable district cooling network with shared hydraulic header '
+            'bottleneck, central TES thermal coupling, and pump overload interlocks.'
+        ),
+    },
+    'district_cooling_6z': {
+        'domain': 'hvac_building',
+        'regime_tags': [
+            'composable_network',
+            'many_mv',
+            'shared_header_bottleneck',
+            'thermal_storage',
+            'safety_interlock',
+        ],
+        'license': 'MIT',
+        'heldout_recommended': False,
+        'citations': [
+            'vdi6007_ibpsa',
+            'en442_modelica',
+        ],
+        'description': (
+            '19-MV 6-zone composable district cooling network filling large-scale MIMO slots '
+            'with shared supply/return headers, central TES tank, and pump power constraints.'
+        ),
+    },
+    'transport_inventory_net': {
+        'domain': 'hydraulics',
+        'regime_tags': [
+            'composable_network',
+            'transport_lag',
+            'recycle_loop',
+            'shared_header_bottleneck',
+            'safety_interlock',
+        ],
+        'license': 'MIT',
+        'heldout_recommended': False,
+        'citations': [
+            'seborg_pdc',
+            'larsson2003rsr',
+        ],
+        'description': (
+            '8-MV multi-stage coupled transport, inventory, recycle, and 3-stage plug-flow advection '
+            'delay delivery network with shared upstream feed curtailment and tank/quality trips.'
+        ),
+    },
 }
 
 __all__ = [
     'MECH_PRETRAIN_FAMILIES',
     'PRETRAIN_META',
     'PRETRAIN_PLANTS',
+    'build_district_cooling_net',
     'cryo_heatpump',
+    'district_cooling_2z',
+    'district_cooling_4z',
+    'district_cooling_6z',
+    'exothermic_cstr_direct',
     'hrsg_steam_net',
     'microgrid_bess_hx',
+    'mixing_tank_cascade',
     'petlyuk_dwcol',
     'plantwide_dual_train',
     'plantwide_rxn_col',
@@ -268,4 +407,5 @@ __all__ = [
     'polymer_extruder',
     'rotary_kiln',
     'semicon_rtp',
+    'transport_inventory_net',
 ]

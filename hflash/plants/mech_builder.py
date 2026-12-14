@@ -29,6 +29,7 @@ from hflash.core.types import (
     FAULT_SLEW_DEGRADE,
     HORIZON,
     NSEG,
+    CapSpec,
     FaultSpec,
     MechGroupRuntime,
     ProcessBatch,
@@ -519,12 +520,32 @@ class MechGroup:
         fin = torch.isfinite(Phi).flatten(1).all(-1)
         with one(Phi):
             rho = torch.linalg.eigvals(torch.where(fin[:, None, None], Phi, 2.0 * torch.eye(Phi.shape[-1], dtype=F)[None])).abs().amax(-1)
-        return q2, v, rho <= 1.0 + 1e-6
+        allow_u = torch.tensor(
+            [bool(getattr(self.M.plants[int(pid_i)], "allow_unstable", False)) for pid_i in t["pid"].tolist()],
+            dtype=torch.bool,
+            device=rho.device,
+        )
+        # For open-loop unstable equilibria (rho > 1 + 1e-5), the equilibrium sensitivity D - C A^{-1} B
+        # can have the OPPOSITE sign to the actual causal finite-horizon step response (#295).
+        # Compute finite-horizon operational response `K_op` (16-step linear step response) for pairing
+        # and controller action-direction labels `psign` while preserving exact `K` for steady-state balance.
+        K_op = K
+        is_unstab = fin & (rho > (1.0 + 1e-5)) & allow_u
+        if bool(is_unstab.any()):
+            S_lin = self.M.responses(x, w, mp, 16)[:, 16]  # (k, ny, nw)
+            G_op = S_lin * t["wscale"][:, None, :] / t["rspan"][:, :, None]
+            K_op_full = torch.zeros(k, NCV + 1, NU + 1, dtype=F)
+            K_op_full[torch.arange(k)[:, None, None], t["orow"][:, :, None], t["chan"][:, None, :]] = G_op
+            K_op = torch.where(is_unstab[:, None, None], K_op_full[:, :NCV, :NU], K)
+        q2["K_op"] = K_op
+        rho_cap = torch.where(allow_u, torch.full_like(rho, 1.15), torch.full_like(rho, 1.0 + 1e-6))
+        return q2, v, rho <= rho_cap
 
     @staticmethod
     def signs(q: Mapping[str, torch.Tensor]) -> torch.Tensor:
         NMV = q["link"].shape[2]
-        s = torch.sign((q["K"][:, :, :NMV] * q["link"]).sum(1))
+        K_dir = q.get("K_op", q["K"])
+        s = torch.sign((K_dir[:, :, :NMV] * q["link"]).sum(1))
         return ((s == q["psign"]) | (q["mvm"] == 0) | (q["psign"] == 0)).all(-1)
 
     def margin(self, q, x, w, mp, v, ok):
@@ -623,7 +644,12 @@ class MechGroup:
 
     def reach(self, p, mp, x0, w0, x1, w1, ok):
         NCV = self.dims[0]
-        i = ok.nonzero().flatten()
+        allow_u = torch.tensor(
+            [bool(getattr(self.M.plants[int(pid_i)], "allow_unstable", False)) for pid_i in self.t["pid"].tolist()],
+            dtype=torch.bool,
+            device=ok.device,
+        )
+        i = (ok & ~allow_u).nonzero().flatten()
         if i.numel() == 0:
             return ok
         g = self.view(i)
@@ -880,12 +906,14 @@ class MechGroup:
                 q["uhi"] = torch.ones_like(q["uhi"])
                 q["u_margin"] = torch.full_like(q["u_margin"], 0.005)
             q, info, x, w, ok = g.settle(q, tg, mp, None)
-            order, lam = _mech_pairing(torch.where(torch.isfinite(info["G"]), info["G"], torch.zeros_like(info["G"])), q["integ"], mvm_c, tc["rby"])
+            K_dir = q.get("K_op", q["K"])
+            G_pair = K_dir[:, :NMV, :NMV]
+            order, lam = _mech_pairing(torch.where(torch.isfinite(G_pair), G_pair, torch.zeros_like(G_pair)), q["integ"], mvm_c, tc["rby"])
             link = zc(NCV, NMV)
             for j in range(NMV):
                 link[arc, order[:, j], j] = mvm_c[:, j]
             q["link"] = link
-            q["psign"] = torch.sign((q["K"][:, :, :NMV] * link).sum(1)) * mvm_c
+            q["psign"] = torch.sign((K_dir[:, :, :NMV] * link).sum(1)) * mvm_c
             both = (trk_c[:, :NMV, None] > 0) & (mvm_c > 0)[:, None, :]
             q["fcap"] = 0.5 * PR.STICK_MAX / (info["G"].abs() * both).amax(1).clamp_min(1e-9)
             _st_sc = float(vc_cfg.get("stick_scale", 1.0))
@@ -1829,6 +1857,9 @@ def freeze_mech(
         if b.faults is not None:
             for fk in ("active", "kind", "row_mask", "mv_mask", "k0", "dur", "param", "flagged"):
                 arrays[f"{pfx}f_{fk}"] = getattr(b.faults, fk).detach().cpu().numpy()
+        if b.cap is not None:
+            for ck in ("active", "k0", "dur", "cap_lo", "cap_hi", "expose_obs", "narrow_lim"):
+                arrays[f"{pfx}cap_{ck}"] = getattr(b.cap, ck).detach().cpu().numpy()
 
         phys_map = b.meta.get("phys_map")
         if phys_map is not None:
@@ -1890,6 +1921,7 @@ def freeze_mech(
                 has_mv_perm=b.mv_perm is not None,
                 has_family_id=b.family_id is not None,
                 has_faults=b.faults is not None,
+                has_cap=b.cap is not None,
                 has_phys_map=phys_map is not None,
                 plant_names=list(b.meta.get("plant_names", ())),
                 window=int(b.meta.get("window", 0)),
@@ -2031,6 +2063,42 @@ def thaw_mech(
                     pk_m: _t(z[f"{pfx}pm_{pk_m}"], dt) for pk_m in ("cv_offset", "cv_scale", "mv_offset", "mv_scale")
                 }
 
+            cap: Optional[CapSpec] = None
+            cap_fields = ("active", "k0", "dur", "cap_lo", "cap_hi", "expose_obs", "narrow_lim")
+            cap_keys_in_z = [f"{pfx}cap_{ck}" for ck in cap_fields if f"{pfx}cap_{ck}" in z.files]
+            if bool(bh.get("has_cap", False)) or cap_keys_in_z:
+                missing_c = [ck for ck in cap_fields if f"{pfx}cap_{ck}" not in z.files]
+                if missing_c:
+                    raise ValueError(f"Incomplete CapSpec in mech pack batch {bi}: missing {missing_c}")
+                raw_cap = {ck: torch.from_numpy(z[f"{pfx}cap_{ck}"]) for ck in cap_fields}
+                for ck in ("active", "expose_obs", "narrow_lim"):
+                    if raw_cap[ck].dtype != torch.bool:
+                        raise ValueError(f"Mech pack CapSpec.{ck} dtype mismatch: {raw_cap[ck].dtype} != torch.bool")
+                for ck in ("k0", "dur"):
+                    if raw_cap[ck].dtype not in (torch.int32, torch.int64):
+                        raise ValueError(f"Mech pack CapSpec.{ck} dtype mismatch: {raw_cap[ck].dtype} != int32/int64")
+                for ck in ("cap_lo", "cap_hi"):
+                    if not raw_cap[ck].is_floating_point():
+                        raise ValueError(f"Mech pack CapSpec.{ck} dtype mismatch: {raw_cap[ck].dtype} not float")
+                cap_d = {
+                    "active": raw_cap["active"].to(device=dev, dtype=torch.bool),
+                    "k0": raw_cap["k0"].to(device=dev, dtype=torch.long),
+                    "dur": raw_cap["dur"].to(device=dev, dtype=torch.long),
+                    "cap_lo": raw_cap["cap_lo"].to(device=dev, dtype=dt),
+                    "cap_hi": raw_cap["cap_hi"].to(device=dev, dtype=dt),
+                    "expose_obs": raw_cap["expose_obs"].to(device=dev, dtype=torch.bool),
+                    "narrow_lim": raw_cap["narrow_lim"].to(device=dev, dtype=torch.bool),
+                }
+                n_b = int(bh["n"])
+                nmv_b = int(bh["dims"][1])
+                for ck in ("active", "k0", "dur", "cap_lo", "cap_hi"):
+                    if tuple(cap_d[ck].shape) != (n_b, nmv_b):
+                        raise ValueError(f"Mech pack CapSpec.{ck} shape mismatch: {tuple(cap_d[ck].shape)} != {(n_b, nmv_b)}")
+                for ck in ("expose_obs", "narrow_lim"):
+                    if tuple(cap_d[ck].shape) != (n_b,):
+                        raise ValueError(f"Mech pack CapSpec.{ck} shape mismatch: {tuple(cap_d[ck].shape)} != {(n_b,)}")
+                cap = CapSpec(**cap_d)
+
             rebuilt.append(
                 ProcessBatch(
                     n=int(bh["n"]),
@@ -2053,6 +2121,7 @@ def thaw_mech(
                     seed=seed,
                     mech_groups=mgs,
                     faults=faults,
+                    cap=cap,
                     row_perm=row_perm,
                     mv_perm=mv_perm,
                     blind=bool(bh["blind"]),
