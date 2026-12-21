@@ -1,7 +1,8 @@
 """Public functional stepping API for hflash (`reset`, `resume`, `observe`, `step`, `step_pure`)."""
 from __future__ import annotations
 
-from typing import Literal
+from dataclasses import fields
+from typing import Literal, Optional, Union
 
 import torch
 
@@ -43,7 +44,7 @@ def reset(batch: ProcessBatch, *, calm: bool = False) -> SimState:
     mx0 = s["mx"] if "mx" in s else torch.zeros(n, 1, dtype=f, device=dev)
     alo0, ahi0 = batch.allowance_from_task(s0, t0, 0)
 
-    return SimState(
+    st = SimState(
         u=s["u"].clone(),
         prev_u=(s["un"] * c["mvm"]).clone(),
         ua=s["un"].clone(),
@@ -87,6 +88,11 @@ def reset(batch: ProcessBatch, *, calm: bool = False) -> SimState:
         phi_hist=phi0[:, None].expand(n, dmax + 1).contiguous(),
         mv_sat=torch.zeros(n, nmv, dtype=f, device=dev),
     )
+    if batch.wiring_spec is not None:
+        from hflash.wiring import init_wiring_state
+
+        st = st.replace(wiring_state=init_wiring_state(batch, st))
+    return st
 
 
 @torch.no_grad()
@@ -100,7 +106,8 @@ def resume(batch: ProcessBatch, state: SimState, *, calm: bool = False) -> SimSt
     if bool(f.any()):
         rest = reset(batch, calm=calm)
         merged = {}
-        for field_name in st.__dataclass_fields__:
+        for fld in fields(st):
+            field_name = fld.name
             v_cur = getattr(st, field_name)
             v_rst = getattr(rest, field_name)
             if v_cur is None or v_rst is None:
@@ -108,7 +115,14 @@ def resume(batch: ProcessBatch, state: SimState, *, calm: bool = False) -> SimSt
                 continue
             mv = f.to(v_cur.device).view(-1, *([1] * (v_cur.ndim - 1)))
             merged[field_name] = torch.where(mv, v_rst, v_cur)
-        st = SimState(**merged)
+        ws_merged = st.wiring_state
+        if st.wiring_state is not None and rest.wiring_state is not None:
+            from hflash.wiring import WiringSimState
+
+            ws_merged = WiringSimState.where(f, rest.wiring_state, st.wiring_state)
+        elif rest.wiring_state is not None:
+            ws_merged = rest.wiring_state
+        st = SimState(**merged, wiring_state=ws_merged)
     return st
 
 
@@ -117,10 +131,33 @@ def _apply_phys_map_to_obs(obs: Obs, batch: ProcessBatch) -> Obs:
     pm = batch.meta.get("phys_map")
     if pm is None:
         return obs
-    cv_off = pm["cv_offset"].to(device=batch.device, dtype=obs["cv_value"].dtype)
-    cv_sc = pm["cv_scale"].to(device=batch.device, dtype=obs["cv_value"].dtype)
-    mv_off = pm["mv_offset"].to(device=batch.device, dtype=obs["mv_pos"].dtype)
-    mv_sc = pm["mv_scale"].to(device=batch.device, dtype=obs["mv_pos"].dtype)
+    cv_off_raw = pm["cv_offset"].to(device=batch.device, dtype=obs["cv_value"].dtype)
+    cv_sc_raw = pm["cv_scale"].to(device=batch.device, dtype=obs["cv_value"].dtype)
+    mv_off_raw = pm["mv_offset"].to(device=batch.device, dtype=obs["mv_pos"].dtype)
+    mv_sc_raw = pm["mv_scale"].to(device=batch.device, dtype=obs["mv_pos"].dtype)
+
+    # For wired outer_pi_sp + sp_readback channels, readback values are in normalized inner-PV coordinates;
+    # apply the exact same inner-PV affine map to BOTH mv_achieved and mv_prev_achieved (while masked/direct
+    # channels continue using mv_offset / mv_scale identically).
+    rb_off_raw = mv_off_raw
+    rb_sc_raw = mv_sc_raw
+    wspec = getattr(batch, "wiring_spec", None)
+    if wspec is not None and batch.ncv > 0:
+        from hflash.wiring import READBACK_SP_READBACK, ROLE_OUTER_PI_SP
+
+        role_id = wspec.role_id.to(device=batch.device)
+        rb_src_id = wspec.readback_source_id.to(device=batch.device)
+        pv_idx = wspec.inner_pv_idx.to(device=batch.device)
+        is_outer_sp_rb = (role_id == ROLE_OUTER_PI_SP) & (rb_src_id == READBACK_SP_READBACK) & (pv_idx >= 0)
+        pv_idx_safe = pv_idx.clamp(0, batch.ncv - 1)
+        pv_off_mv = torch.gather(cv_off_raw.to(mv_off_raw.dtype), 1, pv_idx_safe)
+        pv_sc_mv = torch.gather(cv_sc_raw.to(mv_sc_raw.dtype), 1, pv_idx_safe)
+        rb_off_raw = torch.where(is_outer_sp_rb, pv_off_mv, mv_off_raw)
+        rb_sc_raw = torch.where(is_outer_sp_rb, pv_sc_mv, mv_sc_raw)
+
+    cv_off, cv_sc = cv_off_raw, cv_sc_raw
+    mv_off, mv_sc = mv_off_raw, mv_sc_raw
+    rb_off, rb_sc = rb_off_raw, rb_sc_raw
     if batch.row_perm is not None:
         rperm = batch.row_perm.to(device=batch.device, dtype=torch.long)
         if rperm.ndim == 1:
@@ -134,9 +171,13 @@ def _apply_phys_map_to_obs(obs: Obs, batch: ProcessBatch) -> Obs:
         if mperm.ndim == 1:
             mv_off = mv_off.index_select(1, mperm)
             mv_sc = mv_sc.index_select(1, mperm)
+            rb_off = rb_off.index_select(1, mperm)
+            rb_sc = rb_sc.index_select(1, mperm)
         else:
             mv_off = torch.gather(mv_off, 1, mperm)
             mv_sc = torch.gather(mv_sc, 1, mperm)
+            rb_off = torch.gather(rb_off, 1, mperm)
+            rb_sc = torch.gather(rb_sc, 1, mperm)
 
     out = dict(obs)
     cm = obs["cv_mask"]
@@ -162,9 +203,21 @@ def _apply_phys_map_to_obs(obs: Obs, batch: ProcessBatch) -> Obs:
     if "mv_prev_slew_nom" in obs and obs["mv_prev_slew_nom"] is not None:
         out["mv_prev_slew_nom"] = (obs["mv_prev_slew_nom"] * mv_sc) * mm
     if "mv_achieved" in obs and obs["mv_achieved"] is not None:
-        out["mv_achieved"] = (mv_off + obs["mv_achieved"] * mv_sc) * mm
+        if wspec is not None and "mv_ach_known" in obs and obs["mv_ach_known"] is not None:
+            ach_k = obs["mv_ach_known"] > 0.5
+            eff_off = torch.where(ach_k, rb_off, mv_off)
+            eff_sc = torch.where(ach_k, rb_sc, mv_sc)
+            out["mv_achieved"] = (eff_off + obs["mv_achieved"] * eff_sc) * mm
+        else:
+            out["mv_achieved"] = (mv_off + obs["mv_achieved"] * mv_sc) * mm
     if "mv_prev_achieved" in obs and obs["mv_prev_achieved"] is not None:
-        out["mv_prev_achieved"] = (mv_off + obs["mv_prev_achieved"] * mv_sc) * mm
+        if wspec is not None and "mv_prev_ach_known" in obs and obs["mv_prev_ach_known"] is not None:
+            pach_k = obs["mv_prev_ach_known"] > 0.5
+            peff_off = torch.where(pach_k, rb_off, mv_off)
+            peff_sc = torch.where(pach_k, rb_sc, mv_sc)
+            out["mv_prev_achieved"] = (peff_off + obs["mv_prev_achieved"] * peff_sc) * mm
+        else:
+            out["mv_prev_achieved"] = (mv_off + obs["mv_prev_achieved"] * mv_sc) * mm
     return out  # type: ignore[return-value]
 
 
@@ -178,6 +231,8 @@ def observe(
     *,
     apply_phys_map: bool = True,
     obs_version: Literal["v1", "v2", "v3"] = DEFAULT_OBS_VERSION,
+    readback_mask: Optional[torch.Tensor] = None,
+    mask_readback: bool = False,
 ) -> Obs:
     """Construct the semantic public observation `Obs` at decision `k`.
 
@@ -227,6 +282,42 @@ def observe(
             mv_sat_pub = torch.zeros_like(state.u)
             mv_ach_known_pub = torch.zeros_like(state.u)
             mv_prev_ach_known_pub = torch.zeros_like(state.u)
+        if batch.wiring_spec is not None or readback_mask is not None or mask_readback:
+            from hflash.wiring import compute_wired_readback_pair
+
+            if batch.wiring_spec is not None and state.wiring_state is not None:
+                rb_val, rb_valid, prev_rb_val, prev_rb_valid = compute_wired_readback_pair(
+                    batch, state, readback_mask=readback_mask, mask_readback=mask_readback
+                )
+                prev_rb_valid_eff = prev_rb_valid if k > 0 else torch.zeros_like(prev_rb_valid)
+                if cap is None:
+                    mv_ach_pub = torch.where(rb_valid, rb_val, state.u)
+                    mv_prev_ach_pub = torch.where(prev_rb_valid_eff, prev_rb_val, state.prev_u)
+                    mv_ach_known_pub = rb_valid.to(state.u.dtype) * c["mvm"]
+                    mv_prev_ach_known_pub = prev_rb_valid_eff.to(state.u.dtype) * c["mvm"]
+                elif mask_readback or readback_mask is not None:
+                    mv_ach_pub = torch.where(rb_valid, mv_ach_pub, state.u)
+                    mv_prev_ach_pub = torch.where(prev_rb_valid_eff, mv_prev_ach_pub, state.prev_u)
+                    mv_sat_pub = torch.where(rb_valid, mv_sat_pub, torch.zeros_like(mv_sat_pub))
+                    mv_ach_known_pub = mv_ach_known_pub * rb_valid.to(state.u.dtype)
+                    mv_prev_ach_known_pub = mv_prev_ach_known_pub * prev_rb_valid_eff.to(state.u.dtype)
+            elif mask_readback:
+                mv_ach_pub = state.u
+                mv_prev_ach_pub = state.prev_u
+                mv_sat_pub = torch.zeros_like(state.u)
+                mv_ach_known_pub = torch.zeros_like(state.u)
+                mv_prev_ach_known_pub = torch.zeros_like(state.u)
+            elif readback_mask is not None:
+                rm = torch.as_tensor(readback_mask, dtype=torch.bool, device=state.u.device)
+                if rm.ndim == 0:
+                    rm = rm.expand_as(state.u)
+                elif rm.ndim == 1:
+                    rm = rm[None, :].expand_as(state.u) if rm.shape[0] == state.u.shape[1] else rm[:, None].expand_as(state.u)
+                mv_ach_pub = torch.where(rm, state.u, mv_ach_pub)
+                mv_prev_ach_pub = torch.where(rm, state.prev_u, mv_prev_ach_pub)
+                mv_sat_pub = torch.where(rm, torch.zeros_like(mv_sat_pub), mv_sat_pub)
+                mv_ach_known_pub = torch.where(rm, torch.zeros_like(mv_ach_known_pub), mv_ach_known_pub)
+                mv_prev_ach_known_pub = torch.where(rm, torch.zeros_like(mv_prev_ach_known_pub), mv_prev_ach_known_pub)
 
     lo_act_pub: Optional[torch.Tensor] = None
     hi_act_pub: Optional[torch.Tensor] = None
@@ -296,7 +387,7 @@ def observe(
 
 
 @torch.no_grad()
-def step(
+def _step_unwired(
     batch: ProcessBatch,
     state: SimState,
     action: torch.Tensor,
@@ -308,20 +399,6 @@ def step(
     delay_mode: Literal["instantaneous", "plug_flow"] = "instantaneous",
     trip_check: Literal["endpoint", "intra_step"] = "endpoint",
 ) -> tuple[SimState, StepOut]:
-    """Advance one decision step `k -> k+1` under `torch.no_grad()`.
-
-    Args:
-        batch: ProcessBatch of B episodes.
-        state: current SimState (never mutated in place).
-        action: (B, nmv) move commands in [-1, 1] of slew limit (in public permuted order if
-                `batch.mv_perm` is set and `unpermute=True`).
-        k: current decision index.
-        guard_mode: mechanistic ROS2 accuracy guard mode ('adaptive' | 'adaptive_fast' | 'static_guarded' | 'fixed').
-        calm: if True, zeroes stochastic step noise (deterministic scheduled events & FaultSpec remain active).
-        unpermute: if True (default) and `batch.mv_perm` is set, maps `action` back to canonical plant order.
-        delay_mode: 'instantaneous' (v1 default, `dead / phi`) or 'plug_flow' (monotone cumulative-distance transport).
-        trip_check: 'endpoint' (v1 default, sampled at end of decision) or 'intra_step' (continuous intra-step interlock check).
-    """
     if unpermute and batch.mv_perm is not None:
         inv = batch._mv_perm_inv
         if inv is not None and isinstance(action, torch.Tensor) and action.device == inv.device:
@@ -371,10 +448,10 @@ def step(
 
 
 @torch.no_grad()
-def step_pure(
+def step(
     batch: ProcessBatch,
     state: SimState,
-    action: torch.Tensor,
+    action: Optional[torch.Tensor],
     k: int,
     guard_mode: Literal["adaptive", "adaptive_fast", "static_guarded", "fixed"] = "adaptive",
     calm: bool = False,
@@ -382,6 +459,65 @@ def step_pure(
     unpermute: bool = True,
     delay_mode: Literal["instantaneous", "plug_flow"] = "instantaneous",
     trip_check: Literal["endpoint", "intra_step"] = "endpoint",
+    command_mode: Literal["delta", "absolute"] = "delta",
+    command_mask: Optional[torch.Tensor] = None,
+    valid_until_tick: Optional[Union[int, torch.Tensor]] = None,
+    request_id: Optional[Union[int, torch.Tensor]] = None,
+) -> tuple[SimState, StepOut]:
+    """Advance one decision step `k -> k+1` under `torch.no_grad()`.
+
+    When `batch.wiring_spec is None` (default), executes the zero-overhead unwired kernel bit-identically.
+    When `batch.wiring_spec is not None`, dispatches cleanly to `hflash.wiring.step_wired`, which delegates
+    all physical plant integration back to `_step_unwired` / `step_linear`.
+    """
+    if batch.wiring_spec is not None:
+        from hflash.wiring import step_wired
+
+        return step_wired(
+            batch,
+            state,
+            action,
+            k,
+            command_mode=command_mode,
+            command_mask=command_mask,
+            valid_until_tick=valid_until_tick,
+            request_id=request_id,
+            guard_mode=guard_mode,
+            calm=calm,
+            unpermute=unpermute,
+            delay_mode=delay_mode,
+            trip_check=trip_check,
+        )
+    assert action is not None, "action tensor is required when batch.wiring_spec is None"
+    return _step_unwired(
+        batch,
+        state,
+        action,
+        k,
+        guard_mode=guard_mode,
+        calm=calm,
+        unpermute=unpermute,
+        delay_mode=delay_mode,
+        trip_check=trip_check,
+    )
+
+
+@torch.no_grad()
+def step_pure(
+    batch: ProcessBatch,
+    state: SimState,
+    action: Optional[torch.Tensor],
+    k: int,
+    guard_mode: Literal["adaptive", "adaptive_fast", "static_guarded", "fixed"] = "adaptive",
+    calm: bool = False,
+    *,
+    unpermute: bool = True,
+    delay_mode: Literal["instantaneous", "plug_flow"] = "instantaneous",
+    trip_check: Literal["endpoint", "intra_step"] = "endpoint",
+    command_mode: Literal["delta", "absolute"] = "delta",
+    command_mask: Optional[torch.Tensor] = None,
+    valid_until_tick: Optional[Union[int, torch.Tensor]] = None,
+    request_id: Optional[Union[int, torch.Tensor]] = None,
 ) -> tuple[SimState, StepOut]:
     """Referentially transparent counterfactual step (zero side effects on `batch` or `state`).
 
@@ -399,4 +535,8 @@ def step_pure(
         unpermute=unpermute,
         delay_mode=delay_mode,
         trip_check=trip_check,
+        command_mode=command_mode,
+        command_mask=command_mask,
+        valid_until_tick=valid_until_tick,
+        request_id=request_id,
     )
