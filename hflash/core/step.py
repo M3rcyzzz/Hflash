@@ -14,8 +14,60 @@ from hflash.protocol.obs import DEFAULT_OBS_VERSION, Obs, build_obs, get_obs_pro
 
 
 @torch.no_grad()
-def reset(batch: ProcessBatch, *, calm: bool = False) -> SimState:
-    """Create initial `SimState` at decision 0 using stateless PRNG (strictly reproducible)."""
+def reset(
+    batch: ProcessBatch,
+    *,
+    calm: bool = False,
+    cold_start_prev_u: Literal["equilibrium", "current"] = "equilibrium",
+    cold_start_held_sample: Literal["noiseless", "observed"] = "noiseless",
+) -> SimState:
+    """Create initial `SimState` at decision 0 using stateless PRNG (strictly reproducible).
+
+    Args:
+        batch: Process batch to initialize.
+        calm: If True, initialize measured `y` noise-free (`y = yt`).
+        cold_start_prev_u: Semantics for tick-0 `prev_u` (published as `mv_prev_pos`):
+            - ``"equilibrium"`` (default, legacy H5 / Bench v2 bit-exact): initializes
+              ``prev_u = (batch.start["un"] * batch.c["mvm"]).clone()``, the pre-perturbation
+              steady-state command from `prior.build`. Preserves bit-exact locked benchmark
+              scores, though on displaced cold starts ``mv_pos - mv_prev_pos`` reflects the
+              initial synthetic displacement (which can exceed 1x nominal slew) and exposes
+              ``batch.start["un"]`` at ``k = 0``.
+            - ``"current"``: initializes ``prev_u = (batch.start["u"] * batch.c["mvm"]).clone()``
+              so at ``k = 0`` ``mv_prev_pos == mv_pos`` (zero synthetic pre-handover jump, 0 MVs
+              exceeding 1x nominal slew, and zero steady-state ``batch.start["un"]`` leakage into
+              tick-0 public obs). For ``k >= 1``, ``prev_u`` reflects actual executed transitions.
+        cold_start_held_sample: Semantics for initial analyzer hold/pending buffers (`held`, `pend`)
+            on slow-sampled analyzer rows (`c["an_T"] > 0`) (#739):
+            - ``"noiseless"`` (default, legacy H5 / Bench v2 bit-exact): initializes
+              ``held = yt.clone()`` and ``pend = yt.clone()`` (noise-free true start value).
+              Preserves 100% bit-exact locked benchmark trajectories, though when ``calm=False``
+              and ``c["nw"] > 0``, the first un-refreshed tick after reset jumps from the noisy
+              tick-0 public reading ``y0 = yt + noise`` to noiseless ``yt`` while ``cv_age`` rises.
+            - ``"observed"``: initializes both ``held = y.clone()`` and ``pend = y.clone()`` from
+              the tick-0 public reading ``y`` (``yt + noise`` when ``calm=False``, ``yt`` when
+              ``calm=True``). Exact cold-start analyzer timeline for a row with period ``T = an_T``
+              and first scheduled tick ``t_1 in {1, ..., T}`` where ``(t_1 + an_ph) % T == 0``:
+              (1) for ``1 <= t < t_1``, ``held`` stays ``y0`` bit-for-bit as ``age`` increments
+              ``1 .. t_1 - 1``; (2) at ``t = t_1``, the pre-handover pending sample (``pend = y0``)
+              publishes into ``held`` (preserving bit-exact continuity with ``y0`` while ``age``
+              steps up from ``t_1 - 1`` to ``T``, which ``_fresh_mask`` still classifies as
+              un-refreshed), and the first post-reset process sample ``ym(t_1)`` (with sensor lag,
+              white/colored noise, and quantization) enters ``pend``; (3) for ``t_1 < t < t_1 + T``,
+              ``held`` remains ``y0`` while ``age`` increments ``T + 1 .. 2T - 1``; (4) at
+              ``t_2 = t_1 + T`` (after one full ``T``-tick lab delay), ``ym(t_1)`` publishes into
+              ``held``, ``age`` drops back to ``T`` (first ``_fresh_mask == True`` tick), and all
+              subsequent analyzer states match ``"noiseless"`` bit-for-bit for identical actions.
+              Modeled spikes, bad-quality outages, freeze, drift, and dropouts remain unaffected.
+    """
+    if cold_start_prev_u not in ("equilibrium", "current"):
+        raise ValueError(
+            f"Unsupported cold_start_prev_u={cold_start_prev_u!r}; expected 'equilibrium' or 'current'"
+        )
+    if cold_start_held_sample not in ("noiseless", "observed"):
+        raise ValueError(
+            f"Unsupported cold_start_held_sample={cold_start_held_sample!r}; expected 'noiseless' or 'observed'"
+        )
     ncv, nmv, nd, nq, ndq, nu = batch.dims
     c, s, n, dev, f, dmax = batch.c, batch.start, batch.n, batch.device, batch.dtype, batch.dmax
     s0 = torch.full((n,), batch.s0, dtype=torch.long, device=dev)
@@ -44,9 +96,11 @@ def reset(batch: ProcessBatch, *, calm: bool = False) -> SimState:
     mx0 = s["mx"] if "mx" in s else torch.zeros(n, 1, dtype=f, device=dev)
     alo0, ahi0 = batch.allowance_from_task(s0, t0, 0)
 
+    prev_u_src = s["un"] if cold_start_prev_u == "equilibrium" else s["u"]
+    held_src = yt if cold_start_held_sample == "noiseless" else y
     st = SimState(
         u=s["u"].clone(),
-        prev_u=(s["un"] * c["mvm"]).clone(),
+        prev_u=(prev_u_src * c["mvm"]).clone(),
         ua=s["un"].clone(),
         xv=s["un"].clone(),
         prev_xv=s["un"].clone(),
@@ -64,8 +118,8 @@ def reset(batch: ProcessBatch, *, calm: bool = False) -> SimState:
         od=zc.clone(),
         ys=yt.clone(),
         cn=zc.clone(),
-        held=yt.clone(),
-        pend=yt.clone(),
+        held=held_src.clone(),
+        pend=held_src.clone(),
         age=zc.clone(),
         bad=zc.clone(),
         dropped=torch.zeros(n, ncv, dtype=torch.bool, device=dev),
@@ -96,15 +150,36 @@ def reset(batch: ProcessBatch, *, calm: bool = False) -> SimState:
 
 
 @torch.no_grad()
-def resume(batch: ProcessBatch, state: SimState, *, calm: bool = False) -> SimState:
+def resume(
+    batch: ProcessBatch,
+    state: SimState,
+    *,
+    calm: bool = False,
+    cold_start_prev_u: Literal["equilibrium", "current"] = "equilibrium",
+    cold_start_held_sample: Literal["noiseless", "observed"] = "noiseless",
+) -> SimState:
     """Carry a previous window's ending state into a continuation `ProcessBatch`.
 
-    Cleanly resets any episode that previously failed or tripped.
+    Cleanly resets any episode that previously failed or tripped (forwarding `cold_start_prev_u`
+    and `cold_start_held_sample`).
     """
+    if cold_start_prev_u not in ("equilibrium", "current"):
+        raise ValueError(
+            f"Unsupported cold_start_prev_u={cold_start_prev_u!r}; expected 'equilibrium' or 'current'"
+        )
+    if cold_start_held_sample not in ("noiseless", "observed"):
+        raise ValueError(
+            f"Unsupported cold_start_held_sample={cold_start_held_sample!r}; expected 'noiseless' or 'observed'"
+        )
     st = state.clone()
     f = st.fail | st.tripped
     if bool(f.any()):
-        rest = reset(batch, calm=calm)
+        rest = reset(
+            batch,
+            calm=calm,
+            cold_start_prev_u=cold_start_prev_u,
+            cold_start_held_sample=cold_start_held_sample,
+        )
         merged = {}
         for fld in fields(st):
             field_name = fld.name
@@ -326,6 +401,8 @@ def observe(
     obs_version: Literal["v1", "v2", "v3"] = DEFAULT_OBS_VERSION,
     readback_mask: Optional[torch.Tensor] = None,
     mask_readback: bool = False,
+    include_wiring_role: bool = False,
+    include_cv_limit_semantics: bool = False,
 ) -> Obs:
     """Construct the semantic public observation `Obs` at decision `k`.
 
@@ -333,6 +410,53 @@ def observe(
     `cv_lo_active`/`cv_hi_active`, `'v3'` 34 keys adding fixed actuator-feedback and
     limit-conflict slots with explicit validity masks) so observation schema never varies
     across peers, resets, permutations, or constraint-activation ticks (#520).
+
+    Policy-visible wiring role contract (#735):
+      - Default `include_wiring_role=False`: omits `"wiring_role_id"` to preserve bit-exact
+        default schemas (34 unwired / 58 wired `v3` keys) and frozen benchmark references.
+      - Opt-in `include_wiring_role=True`: adds `"wiring_role_id"` (`(B, nmv)` `int64` tensor
+        in **public MV slot order**), masked strictly through
+        `batch.wiring_spec.policy_visible_role_id()` (returning `ROLE_UNKNOWN` wherever
+        `expose_role_to_policy` is `False` or `batch.wiring_spec is None`). Matches
+        `hflash.wiring.observe_wired(...)["wiring_role_id"]` bit-for-bit on wired batches
+        and NEVER leaks raw `wiring_spec`, unmasked roles, internal PID parameters, or
+        hidden simulation state.
+
+    CV limit semantics contract (#742):
+      - Default `include_cv_limit_semantics=False`: omits `"cv_lo_is_process_limit"` and
+        `"cv_hi_is_process_limit"` to preserve bit-exact default schemas and legacy
+        `cv_lo_active` / `cv_hi_active` behavior (which stays `1.0` on tracked CVs even when
+        `cv_lo` / `cv_hi` only represent a display range).
+      - Opt-in `include_cv_limit_semantics=True`: adds two unitless `0.0 / 1.0` masks of
+        shape `(B, ncv)` in **public CV slot order** (permuted via `row_perm`, masked to
+        `0.0` where `cv_mask <= 0.5`, and left untouched by physical/affine unit transforms):
+          * `"cv_lo_is_process_limit"`: `1.0` iff the current tick `k`'s lower bound on that
+            process CV (`cv_is_tracked > 0.5` or `cv_is_zone > 0.5`) is a real operator-
+            declared hard process limit (`isfinite(t["lo"]) & (t["lo"] > -5e5)`, matching
+            `linear_kernel.py`'s `viol` enforcement threshold); `0.0` otherwise.
+          * `"cv_hi_is_process_limit"`: `1.0` iff the current tick `k`'s upper bound on that
+            process CV is a real operator-declared hard process limit
+            (`isfinite(t["hi"]) & (t["hi"] < 5e5)`); `0.0` otherwise.
+      - Interpretation of `cv_lo` / `cv_hi` alongside these masks:
+          * When `cv_lo_is_process_limit == 1.0` (resp. `cv_hi_is_process_limit == 1.0`),
+            `cv_lo` (resp. `cv_hi`) carries the real hard process limit (for bounded zone CVs
+            and for tracked CVs built with `preserve_track_limits=True`), enforced by `viol`.
+          * When `cv_lo_is_process_limit == 0.0` (resp. `cv_hi_is_process_limit == 0.0`),
+            `cv_lo` (resp. `cv_hi`) carries only a display range (or DV/masked slot range)
+            and is NOT enforced as a hard constraint by `viol`.
+      - Strictly causal at tick `k` (derived solely from active task `t = batch.task(seg_at(k), k)`):
+        NEVER leaks future work orders, hidden `SimState.lo`/`SimState.hi`, or `rtgt`/`rhist`.
+
+    Work-order target semantics (#727):
+      - `cv_target` always publishes the literal work-order setpoint `state.target`
+        together with `cv_is_tracked` (`c["trk"]`) and `cv_priority` (`t["cvw"]`).
+      - Hidden resting economic-push rows (`c["rst"] > 0`) are graded in the official
+        H5 physical loss `J` (`StepOut.erc`) against their delayed feasible steady-state
+        reference `state.rhist` rather than literal `cv_target`. Neither `c["rst"]` nor
+        `state.rhist`/`rtgt` is ever exposed in `Obs` (preserving zero-leakage conformance
+        Gates 3 & 7); external auditors evaluating public-only controllers can inspect both metrics
+        side by side via `hflash.bench.audit.compute_public_work_order_audit` or
+        `RolloutResult.work_order_audit`.
     """
     profile = get_obs_profile(obs_version)
     c = batch.c
@@ -482,6 +606,14 @@ def observe(
                 torch.where(zon_b, (t["hi"] < 5e5).to(t["hi"].dtype), torch.zeros_like(t["hi"])),
             )
         )
+    lo_proc_pub: Optional[torch.Tensor] = None
+    hi_proc_pub: Optional[torch.Tensor] = None
+    if include_cv_limit_semantics:
+        prc_b = (c["trk"] > 0) | (c["zon"] > 0)
+        if "prc" in c:
+            prc_b = prc_b & (c["prc"] > 0)
+        lo_proc_pub = (prc_b & torch.isfinite(t["lo"]) & (t["lo"] > -5e5)).to(t["lo"].dtype)
+        hi_proc_pub = (prc_b & torch.isfinite(t["hi"]) & (t["hi"] < 5e5)).to(t["hi"].dtype)
     gain_sign_pub = c["psign"]
     if batch.wiring_spec is not None:
         # Never expose bare-actuator `psign` as a verified write-point direction on uncertified
@@ -501,6 +633,10 @@ def observe(
             torch.where(wp_known, cert_sgn, torch.zeros_like(gain_sign_pub)),
             gain_sign_pub,
         )
+    # Publish literal work-order `state.target` (`cv_target`) alongside `trk`/`cvw`.
+    # Resting economic-push rows (`c["rst"] > 0`) are intentionally NOT disclosed here so
+    # controllers receive zero hidden steady-state (`rhist`/`rtgt`) leakage (#727); see
+    # `linear_kernel.step_linear` and `hflash.bench.audit.compute_public_work_order_audit`.
     obs = build_obs(
         y=state.y,
         prev_y=state.prev_y,
@@ -520,6 +656,8 @@ def observe(
         cv_zone_weight=t["zonw"] if "zonw" in t else c["zon"],
         cv_lo_active=lo_act_pub,
         cv_hi_active=hi_act_pub,
+        cv_lo_is_process_limit=lo_proc_pub,
+        cv_hi_is_process_limit=hi_proc_pub,
         u=state.u,
         prev_u=state.prev_u,
         u_lo=u_lo_pub,
@@ -584,6 +722,16 @@ def observe(
             out_obs["mv_actual"] = mv_actual_out
             out_obs["mv_actual_known"] = mv_actual_known_out
             out_obs["mv_actual_age"] = age_o
+        if include_wiring_role:
+            from hflash.wiring import policy_visible_wiring_role_id
+
+            out_obs["wiring_role_id"] = policy_visible_wiring_role_id(batch, device=state.u.device)
+        return out_obs  # type: ignore[return-value]
+    if include_wiring_role:
+        from hflash.wiring import policy_visible_wiring_role_id
+
+        out_obs = dict(obs)
+        out_obs["wiring_role_id"] = policy_visible_wiring_role_id(batch, device=state.u.device)
         return out_obs  # type: ignore[return-value]
     return obs
 

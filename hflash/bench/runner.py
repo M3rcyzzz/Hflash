@@ -72,6 +72,7 @@ class RolloutResult:
     solver_audit: Optional[dict[str, Any]] = None
     task_audit: Optional[dict[str, Any]] = None
     score_records: Optional[dict[str, Any]] = None
+    work_order_audit: Optional[dict[str, Any]] = None
 
 
 def changed_k(batch: ProcessBatch) -> torch.Tensor:
@@ -117,9 +118,23 @@ def _run_stay(
     require_capabilities: Sequence[str] = (),
     strict_window_horizon: bool = False,
     calm: bool = False,
+    cold_start_prev_u: Literal["equilibrium", "current"] = "equilibrium",
+    cold_start_held_sample: Literal["noiseless", "observed"] = "noiseless",
+    include_wiring_role: bool = False,
+    include_cv_limit_semantics: bool = False,
     trace_indices: Optional[Sequence[int]] = None,
+    audit_diff_tol: float = 1e-3,
+    audit_flat_min_k: int = 130,
 ) -> RolloutResult:
     """Shared continuous `own-stay` execution core (`lead=None`, zero teleports across windows)."""
+    if cold_start_prev_u not in ("equilibrium", "current"):
+        raise ValueError(
+            f"Unsupported cold_start_prev_u={cold_start_prev_u!r}; expected 'equilibrium' or 'current'"
+        )
+    if cold_start_held_sample not in ("noiseless", "observed"):
+        raise ValueError(
+            f"Unsupported cold_start_held_sample={cold_start_held_sample!r}; expected 'noiseless' or 'observed'"
+        )
     if isinstance(batches, ProcessBatch):
         batch_list = [batches]
     else:
@@ -168,6 +183,11 @@ def _run_stay(
     had_proc_yet = torch.zeros(n, dtype=torch.bool, device=dev)
     valid_steps = torch.zeros(n, dtype=torch.long, device=dev)
 
+    from hflash.bench.audit import PublicWorkOrderAuditAccumulator
+
+    wo_audit = PublicWorkOrderAuditAccumulator.from_batch(
+        batch_list[0], diff_tol=audit_diff_tol, flat_min_k=audit_flat_min_k
+    )
     trace_out: Optional[list[dict[str, Any]]] = [] if trace_indices is not None else None
     t_idx_t = torch.as_tensor(list(trace_indices), dtype=torch.long, device=dev) if trace_indices is not None else None
 
@@ -176,22 +196,41 @@ def _run_stay(
             eff_unpaired = bool(unpaired or batch.meta.get("unpaired", False))
             if st is None:
                 restarted = torch.zeros(batch.n, dtype=torch.bool, device=batch.device)
-                st = reset(batch, calm=calm)
+                st = reset(
+                    batch,
+                    calm=calm,
+                    cold_start_prev_u=cold_start_prev_u,
+                    cold_start_held_sample=cold_start_held_sample,
+                )
                 if privileged:
                     ctl.reset(batch)
                 else:
-                    spec = batch.public_spec(units=units, unpaired=eff_unpaired)
+                    spec = batch.public_spec(
+                        units=units,
+                        unpaired=eff_unpaired,
+                        include_wiring_role=include_wiring_role,
+                    )
                     ctl.reset(spec)
             else:
                 restarted = (st.fail | st.tripped).clone()
-                st = resume(batch, st, calm=calm)
+                st = resume(
+                    batch,
+                    st,
+                    calm=calm,
+                    cold_start_prev_u=cold_start_prev_u,
+                    cold_start_held_sample=cold_start_held_sample,
+                )
                 if privileged:
                     if hasattr(ctl, "resume"):
                         ctl.resume(batch)
                     else:
                         ctl.reset(batch)
                 else:
-                    spec = batch.public_spec(units=units, unpaired=eff_unpaired)
+                    spec = batch.public_spec(
+                        units=units,
+                        unpaired=eff_unpaired,
+                        include_wiring_role=include_wiring_role,
+                    )
                     if hasattr(ctl, "resume"):
                         ctl.resume(spec)
                     if hasattr(ctl, "restart") and bool(restarted.any()):
@@ -216,6 +255,8 @@ def _run_stay(
                     units=units,
                     unpaired=eff_unpaired,
                     obs_version=profile.version,
+                    include_wiring_role=include_wiring_role,
+                    include_cv_limit_semantics=include_cv_limit_semantics,
                 )
                 if privileged:
                     raw_a = ctl.act(batch, st, k, obs)
@@ -226,6 +267,7 @@ def _run_stay(
                 a = _normalize_action(raw_a, batch.n, batch.nmv, batch.device, batch.dtype)
                 bad_action = ~torch.isfinite(a).all(dim=-1)
                 u_before = st.u.to(torch.float64)
+                st_before = st
 
                 st, out = step(batch, st, a, k, guard_mode="adaptive", calm=calm, unpermute=True)
 
@@ -239,6 +281,7 @@ def _run_stay(
                 )
                 stopped_run = stopped_run | ev_k
                 valid_steps = valid_steps + (~stopped_run).to(torch.long)
+                wo_audit.update(batch, st_before, st, out, k, stopped=stopped_run)
 
                 step_losses[k] = out.loss.to(torch.float64)
                 failed_mask[k] = fail_k
@@ -357,12 +400,17 @@ def _run_stay(
         "obs_version": profile.version,
         "obs_capabilities": dict(profile.capabilities),
         "required_capabilities": list(require_capabilities),
+        "cold_start_prev_u": cold_start_prev_u,
+        "cold_start_held_sample": cold_start_held_sample,
+        "include_wiring_role": bool(include_wiring_role),
+        "include_cv_limit_semantics": bool(include_cv_limit_semantics),
         "steps_per_window": int(n_steps),
         "n_windows": len(batch_list),
         "total_steps": int(n_steps * len(batch_list)),
         "truncated_multi_window": bool(len(batch_list) > 1 and n_steps != HORIZON),
         "valid_steps_per_unit": valid_steps.detach().cpu().tolist(),
     }
+    work_order_audit = wo_audit.summary(official_unit_losses=unit_losses_t)
 
     return RolloutResult(
         privileged=privileged,
@@ -387,6 +435,7 @@ def _run_stay(
         solver_audit=solver_audit,
         task_audit=task_audit,
         score_records=score_records,
+        work_order_audit=work_order_audit,
     )
 
 
@@ -394,6 +443,15 @@ class PublicRunner:
     """Hard-isolated public evaluation runner executing continuous `own-stay` rollouts.
 
     Strictly forbids privileged controllers and NEVER passes `ProcessBatch` or `SimState` to `ctl`.
+    Pass `include_wiring_role=True` to opt in to exposing policy-visible, public-MV-ordered
+    `"wiring_role_id"` in `Obs` and `PublicSpec.mv_wiring_role_id` (masked by
+    `expose_role_to_policy`; defaults to `False` for bit-exact locked compatibility, #735).
+    Pass `cold_start_held_sample="observed"` to opt in to initializing slow-analyzer hold/pending
+    buffers from the tick-0 public reading instead of noiseless `yt` (defaults to `"noiseless"`
+    for bit-exact locked compatibility, #739).
+    Pass `include_cv_limit_semantics=True` to opt in to exposing per-side `"cv_lo_is_process_limit"`
+    and `"cv_hi_is_process_limit"` masks in `Obs` (distinguishing display range vs enforced hard
+    process limits; defaults to `False` for bit-exact locked compatibility, #742).
     """
 
     def __init__(
@@ -405,7 +463,19 @@ class PublicRunner:
         require_capabilities: Sequence[str] = (),
         strict_window_horizon: bool = False,
         calm: bool = False,
+        cold_start_prev_u: Literal["equilibrium", "current"] = "equilibrium",
+        cold_start_held_sample: Literal["noiseless", "observed"] = "noiseless",
+        include_wiring_role: bool = False,
+        include_cv_limit_semantics: bool = False,
     ) -> None:
+        if cold_start_prev_u not in ("equilibrium", "current"):
+            raise ValueError(
+                f"Unsupported cold_start_prev_u={cold_start_prev_u!r}; expected 'equilibrium' or 'current'"
+            )
+        if cold_start_held_sample not in ("noiseless", "observed"):
+            raise ValueError(
+                f"Unsupported cold_start_held_sample={cold_start_held_sample!r}; expected 'noiseless' or 'observed'"
+            )
         self.units = units
         self.unpaired = bool(unpaired)
         self.obs_profile = get_obs_profile(obs_version)
@@ -414,6 +484,10 @@ class PublicRunner:
         self.require_capabilities = tuple(str(c) for c in require_capabilities)
         self.strict_window_horizon = bool(strict_window_horizon)
         self.calm = bool(calm)
+        self.cold_start_prev_u: Literal["equilibrium", "current"] = cold_start_prev_u
+        self.cold_start_held_sample: Literal["noiseless", "observed"] = cold_start_held_sample
+        self.include_wiring_role = bool(include_wiring_role)
+        self.include_cv_limit_semantics = bool(include_cv_limit_semantics)
 
     def run(
         self,
@@ -422,6 +496,8 @@ class PublicRunner:
         *,
         steps: Optional[int] = None,
         trace_indices: Optional[Sequence[int]] = None,
+        audit_diff_tol: float = 1e-3,
+        audit_flat_min_k: int = 130,
     ) -> RolloutResult:
         if getattr(ctl, "PRIVILEGED", False):
             raise PermissionError(
@@ -441,7 +517,13 @@ class PublicRunner:
             require_capabilities=self.require_capabilities,
             strict_window_horizon=self.strict_window_horizon,
             calm=self.calm,
+            cold_start_prev_u=self.cold_start_prev_u,
+            cold_start_held_sample=self.cold_start_held_sample,
+            include_wiring_role=self.include_wiring_role,
+            include_cv_limit_semantics=self.include_cv_limit_semantics,
             trace_indices=trace_indices,
+            audit_diff_tol=audit_diff_tol,
+            audit_flat_min_k=audit_flat_min_k,
         )
 
 
@@ -460,7 +542,19 @@ class PrivilegedRunner:
         require_capabilities: Sequence[str] = (),
         strict_window_horizon: bool = False,
         calm: bool = False,
+        cold_start_prev_u: Literal["equilibrium", "current"] = "equilibrium",
+        cold_start_held_sample: Literal["noiseless", "observed"] = "noiseless",
+        include_wiring_role: bool = False,
+        include_cv_limit_semantics: bool = False,
     ) -> None:
+        if cold_start_prev_u not in ("equilibrium", "current"):
+            raise ValueError(
+                f"Unsupported cold_start_prev_u={cold_start_prev_u!r}; expected 'equilibrium' or 'current'"
+            )
+        if cold_start_held_sample not in ("noiseless", "observed"):
+            raise ValueError(
+                f"Unsupported cold_start_held_sample={cold_start_held_sample!r}; expected 'noiseless' or 'observed'"
+            )
         self.units = units
         self.unpaired = bool(unpaired)
         self.obs_profile = get_obs_profile(obs_version)
@@ -469,6 +563,10 @@ class PrivilegedRunner:
         self.require_capabilities = tuple(str(c) for c in require_capabilities)
         self.strict_window_horizon = bool(strict_window_horizon)
         self.calm = bool(calm)
+        self.cold_start_prev_u: Literal["equilibrium", "current"] = cold_start_prev_u
+        self.cold_start_held_sample: Literal["noiseless", "observed"] = cold_start_held_sample
+        self.include_wiring_role = bool(include_wiring_role)
+        self.include_cv_limit_semantics = bool(include_cv_limit_semantics)
 
     def run(
         self,
@@ -477,6 +575,8 @@ class PrivilegedRunner:
         *,
         steps: Optional[int] = None,
         trace_indices: Optional[Sequence[int]] = None,
+        audit_diff_tol: float = 1e-3,
+        audit_flat_min_k: int = 130,
     ) -> RolloutResult:
         if not (hasattr(ctl, "reset") and hasattr(ctl, "act")):
             raise TypeError(f"PrivilegedController must define reset(batch) and act(batch, state, k, obs), got {type(ctl).__name__}")
@@ -491,5 +591,11 @@ class PrivilegedRunner:
             require_capabilities=self.require_capabilities,
             strict_window_horizon=self.strict_window_horizon,
             calm=self.calm,
+            cold_start_prev_u=self.cold_start_prev_u,
+            cold_start_held_sample=self.cold_start_held_sample,
+            include_wiring_role=self.include_wiring_role,
+            include_cv_limit_semantics=self.include_cv_limit_semantics,
             trace_indices=trace_indices,
+            audit_diff_tol=audit_diff_tol,
+            audit_flat_min_k=audit_flat_min_k,
         )

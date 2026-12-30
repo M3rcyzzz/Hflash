@@ -705,6 +705,16 @@ def step_linear(
         ym = torch.where(q > 0, torch.round(ym / q.clamp_min(1e-9)) * q, ym)
         an_T = c["an_T"]
         an = an_T > 0
+        # Sampled-and-delayed analyzer pipeline (#739):
+        # On each scheduled tick (t = k + 1 with (t + an_ph) % an_T == 0), the prior pending
+        # sample `st.pend` publishes into `held` with `age = an_T`, while the current measured
+        # (and quantized) sample `ym` enters `pend` for a 1-period (`an_T`-tick) analysis delay.
+        # Under `reset(..., cold_start_held_sample="observed")`, both `held` and `pend` start at
+        # tick-0 `y0`, so all un-refreshed ticks up to and including the first sampling tick
+        # `t_1 in {1..an_T}` (where `age` increases from `t_1 - 1` to `an_T`) hold `y0`
+        # bit-for-bit, and the first post-reset lab result `ym(t_1)` publishes at `t_2 = t_1 + an_T`
+        # when `age` drops from `2 * an_T - 1` to `an_T`. Spikes, bad quality, freeze, drift, and
+        # dropouts are applied below AFTER analyzer hold and remain fully active.
         tick = an & (torch.remainder(k + 1 + c["an_ph"], an_T.clamp_min(1.0)) == 0)
         held = torch.where(tick, st.pend, st.held)
         pend = torch.where(tick, ym, st.pend)
@@ -735,6 +745,17 @@ def step_linear(
             y = torch.where(isbad, last, ym)
 
         # ---- cost on true values against delayed reachable reference
+        # Semantics (#727):
+        #   - `ref` (from `thist`) is the delayed literal public work-order target (`cv_target`),
+        #     giving `err = (yt - ref) / band * trk`.
+        #   - `rref` (from `rhist`) is the delayed feasible steady-state reference (`rtgt`).
+        #   - On resting economic-push rows (`c["rst"] > 0`), the official H5 physical loss `J`
+        #     evaluates `erc = (yt - rref) / band` (and `huber_d = HUBER`) so an infeasible push
+        #     target clamped by active constraints is scored against the feasible steady point.
+        #     When constraints bind, `erc` can intentionally differ from or oppose the literal
+        #     public `cv_target` error. Neither `rst` nor `rhist` is leaked into public `observe()`;
+        #     use `hflash.bench.audit.compute_public_work_order_audit` (or
+        #     `RolloutResult.work_order_audit`) to audit both errors separately.
         ref, alo, ahi, zlo, zhi, rref = _reference(
             st, P, phi, c, t, dmax, delay_mode=delay_mode, phi_hist=phi_hist
         )
